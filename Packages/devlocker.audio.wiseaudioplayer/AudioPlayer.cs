@@ -403,8 +403,28 @@ namespace DevLocker.Audio
 		{
 			if (conductor == null)
 				throw new ArgumentNullException(nameof(conductor));
+			
+			ConditionalConductor[] conductors = new []{
+				new ConditionalConductor(){
+					Conductor = conductor,
+					Conditions = Array.Empty<AudioCondition>(),
+				}
+			};
 
-			return PlayConductorImpl(settings, conductor, conductorAsset);
+			return PlayConductorImpl(settings, conductors, conductorAsset);
+		}
+		
+		/// <summary>
+		/// Play a list of conditional conductors, like an <see cref="AudioPlayerAsset"/> does: the first entry whose conditions pass is played.
+		/// Useful if you keep conductors in your own assets. Providing <paramref name="conductorAsset"/> is preferable but optional (used for logs and "same asset" checks).
+		/// Uses only the provided <paramref name="settings"/> - player's template, output mixer and repeat settings are NOT used.
+		/// </summary>
+		public AudioPlayback PlayConductor(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset)
+		{
+			if (conductors == null)
+				throw new ArgumentNullException(nameof(conductors));
+
+			return PlayConductorImpl(settings, conductors, conductorAsset);
 		}
 
 		protected virtual AudioPlayback PlayImpl(AudioReferenceProperty audioReference, float delay)
@@ -443,7 +463,7 @@ namespace DevLocker.Audio
 			return playback;
 		}
 
-		protected virtual AudioPlayback PlayConductorImpl(AudioPlaybackSettings settings, AudioConductor conductor, UnityEngine.Object conductorAsset)
+		protected virtual AudioPlayback PlayConductorImpl(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset)
 		{
 			if (IsPaused) {
 				UnPause();
@@ -454,13 +474,6 @@ namespace DevLocker.Audio
 			// Something went wrong, abort. Probably editor is quitting.
 			if (playback == null)
 				return null;
-
-			ConditionalConductor[] conductors = new []{
-				new ConditionalConductor(){
-					Conductor = conductor,
-					Conditions = Array.Empty<AudioCondition>(),
-				}
-			};
 
 			var conductorCoroutine = StartCoroutine(StartConductorsPlayback(settings, conductors, conductorAsset, playback));
 
@@ -1084,21 +1097,21 @@ namespace DevLocker.Audio
 			playback.Template = settings.Template;
 			ApplyTemplate(playback, settings.Template);	// Skips copy if template is the same as last time.
 
+			if (settings.Interrupter != null) {
+				settings.Interrupter.Interrupt(playback);
+			}
+			
 			if (settings.Delay > 0f) {
 				yield return WaitUnpausedDelay(settings.Delay);
 			}
 
 			AudioSource source = playback.AudioSource;
 
-			if (settings.Interrupter != null) {
-				settings.Interrupter.Interrupt(playback);
-			}
-
 			bool customLoop;
 			do {
 				customLoop = false;
 
-				var conductor = conductors.FirstOrDefault(entry => entry.Conditions.All(c => c?.IsAllowed(ConductorsConditionContext, playback) ?? true)).Conductor;
+				var conductor = conductors.FirstOrDefault(entry => entry.Conditions == null || entry.Conditions.All(c => c?.IsAllowed(ConductorsConditionContext, playback) ?? true)).Conductor;
 				if (conductor != null) {
 
 					// If conductor has custom logic other than just playing a looped sound,

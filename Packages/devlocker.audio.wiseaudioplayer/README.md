@@ -53,7 +53,7 @@ The asset offers you a list of `Conductors`. Each conductor has conditions that 
 Some conductors need to persist their state in order to work correctly. Example: `PlayPitchSequenceConductor` needs to store which pitch was last used. These conductors have a "State Scope" setting that decides whether this state is kept per audio player (each player has its own) or per asset (shared by all players). For example, should the pitch go up no matter which barrel you hit, or should each barrel (player) track its own pitch sequence? Each conductor in the asset keeps its own state.
 
 ### Interrupters and tags
-When an asset starts playing (after its delay), its "Interrupter" can stop other sounds that are already playing. For example, a new music track can stop the old one. Leave it empty to not interrupt anything. These interrupters come with the framework:
+When an asset is played, its "Interrupter" can stop other sounds that are already playing (or waiting for their delay). It runs immediately, before the asset's delay. For example, a new music track can stop the old one. Leave it empty to not interrupt anything. These interrupters come with the framework:
 - `StopAllInterrupter` - stops all other sounds.
 - `StopSameAssetInterrupter` - stops other sounds started by the same asset, so it doesn't overlap with itself.
 - `StopByTagsInterrupter` - stops sounds whose asset has any of the listed tags.

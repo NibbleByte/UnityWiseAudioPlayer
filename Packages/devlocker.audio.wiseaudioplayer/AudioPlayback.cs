@@ -70,7 +70,7 @@ namespace DevLocker.Audio
 		public RepeatSettings Repeat;
 
 		[SerializeReference]
-		[Tooltip("Optional. When this asset starts playing (after Delay), stops other sounds that match the chosen rule. Leave empty to not interrupt anything.")]
+		[Tooltip("Optional. When this asset is played (immediately, before Delay), stops other sounds that match the chosen rule. Leave empty to not interrupt anything.")]
 		public AudioInterrupter Interrupter;
 
 		[Tooltip("Seconds to wait before the asset starts. Not repeated when looping.")]
@@ -161,7 +161,7 @@ namespace DevLocker.Audio
 	}
 
 	/// <summary>
-	/// Invoked when a new playback starts (after its delay) to stop other playing sounds.
+	/// Invoked when a new playback is started (immediately, before its delay) to stop other playing sounds.
 	/// The same instance is shared by all playbacks of the asset, so keep implementations stateless.
 	/// </summary>
 	[Serializable]
