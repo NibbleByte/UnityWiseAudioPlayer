@@ -280,11 +280,6 @@ namespace DevLocker.Audio
 
 			m_ActivePlayers.Clear();
 			//s_IsCustomFilterType.Clear(); // No need.
-
-			PlaybackStarted = null;
-			PlaybackPaused = null;
-			PlaybackUnpaused = null;
-			PlaybackStopped = null;
 		}
 
 		protected virtual void OnEnable()
