@@ -11,6 +11,16 @@ namespace DevLocker.Audio.Utils
 	/// </summary>
 	public static class AudioPlayerUtils
 	{
+		// To comply with music theory, the size of pitch difference should use semitones or cents.
+		// One octave corresponding to a doubling of frequency. For example, the frequency one octave above 40 Hz is 80 Hz. In other words - power of two.
+		// Semitone is the smallest musical step (white-to-black keys on piano distance).
+		// Each octave is 12 semitones. To move a frequency up one octave you multiply by 2. So to move a frequency up one semitone you multiply by 2^(1/12)= 1.059463
+		// Each semitone has 100 cent units. So to move a frequency up one cent you multiply by 2^(1/1200)= 1.0005777895065548592967925757932
+		// Read more here: https://www.reddit.com/r/Unity3D/comments/18ycc02/sharing_a_really_basic_but_useful_tip_if_theres_a/
+		// We use cents, because Unity uses cents in their AudioRandomContainer.
+		public const float CentPitchSize = 1.0005777895065548592967925757932f;
+		public const string CentPitchHint = "Pitch sequence in cents. One semitone has 100 cents. One octave has 12 semitones.\nPrefer using semitone pitches, e.g. 100, 200, 400, etc.\n0 means no pitch change.";
+		
 		/// <summary>
 		/// Name of the root group of every audio mixer. Unity doesn't allow renaming it.
 		/// </summary>
@@ -33,8 +43,8 @@ namespace DevLocker.Audio.Utils
 
 		public const string VolumeDBHint = "Decibels in range [-80, 0]";
 		public const string VolumeRangeHint = "Random volume offset in whole decibels, rolled on every play and added on top of the clip volume.\nThe final volume is clamped to [-80, 0] dB.";
-		public const string PitchRangeHint = "Random pitch offset in cents, rolled on every play and added on top of the clip pitch.\n\n" + AudioPlayerAsset.CentPitchHint;
-		public const string UsePitchRangeHint = "A pitch will randomly be selected from this range.\nHas priority over the pitches list - if used, the list is ignored.\n\n" + AudioPlayerAsset.CentPitchHint;
+		public const string PitchRangeHint = "Random pitch offset in cents, rolled on every play and added on top of the clip pitch.\n\n" + CentPitchHint;
+		public const string UsePitchRangeHint = "A pitch will randomly be selected from this range.\nHas priority over the pitches list - if used, the list is ignored.\n\n" + CentPitchHint;
 		public const string RangeStepHint = "Roll only values divisible by this step (positive or negative), so the randomization is noticeable enough.\nExample: range [-200, 200] with step 100 rolls -200, -100, 0, 100 or 200.\n\n0 means no step - any value in the range.";
 
 		/// <summary>
@@ -271,7 +281,7 @@ namespace DevLocker.Audio.Utils
 		[Tooltip(AudioPlayerUtils.UsePitchRangeHint)]
 		public PitchRange PitchRange;
 
-		[Tooltip("A pitch will randomly be selected from this list.\nIgnored if the pitch range is used.\n\n" + AudioPlayerAsset.CentPitchHint)]
+		[Tooltip("A pitch will randomly be selected from this list.\nIgnored if the pitch range is used.\n\n" + AudioPlayerUtils.CentPitchHint)]
 		[FieldUnitDecorator("ct", "Cents")]
 		public int[] Pitches;
 

@@ -119,7 +119,7 @@ namespace DevLocker.Audio.Playback
 		[Tooltip("Random volume offset in whole decibels, rolled on every play and added on top of the volume of the selected clip.\nThe final volume is clamped to [-80, 0] dB.")]
 		public VolumeRange VolumeRange;
 
-		[Tooltip("Random pitch offset, rolled on every play and added on top of the pitch of the selected clip.\n\n" + AudioPlayerAsset.CentPitchHint)]
+		[Tooltip("Random pitch offset, rolled on every play and added on top of the pitch of the selected clip.\n\n" + AudioPlayerUtils.CentPitchHint)]
 		public PitchRange PitchRange;
 
 		public ClipWithVolumePitch[] AudioClips;
@@ -434,7 +434,7 @@ namespace DevLocker.Audio.Playback
 		[Tooltip("Where the pitch sequence progress is kept between plays.\n" + StateScopeTooltip)]
 		public ConductorStateScope StateScope;
 
-		[Tooltip("Pitch sequence to play. Each time the next pitch is played unless it gets reset.\n\n" + AudioPlayerAsset.CentPitchHint)]
+		[Tooltip("Pitch sequence to play. Each time the next pitch is played unless it gets reset.\n\n" + AudioPlayerUtils.CentPitchHint)]
 		[FieldUnitDecorator("ct", "Cents")]
 		public int[] PitchSequence;
 
@@ -475,7 +475,7 @@ namespace DevLocker.Audio.Playback
 				pitchIndex = 0;
 			}
 
-			float pitch = Mathf.Pow(AudioPlayerAsset.CentPitchSize, PitchSequence[pitchIndex]);
+			float pitch = Mathf.Pow(AudioPlayerUtils.CentPitchSize, PitchSequence[pitchIndex]);
 
 			playback.PlayClip(AudioClip, pitch);
 

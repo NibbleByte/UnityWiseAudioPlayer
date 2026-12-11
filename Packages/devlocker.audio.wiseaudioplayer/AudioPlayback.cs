@@ -467,7 +467,7 @@ namespace DevLocker.Audio
 
 			// Pitch range has priority over the pitches list.
 			// No variation and no offset means pitch of 0 cents, i.e. 1f - resets the pitch in case it was changed by the last user.
-			AudioSource.pitch = Mathf.Pow(AudioPlayerAsset.CentPitchSize, clipPair.GetRandomPitch(pitchOffsetCents));
+			AudioSource.pitch = Mathf.Pow(AudioPlayerUtils.CentPitchSize, clipPair.GetRandomPitch(pitchOffsetCents));
 
 			// Rolls the volume randomization range (if used), so call it only once.
 			float volume = clipPair.GetPlayVolume(volumeOffsetDB);
