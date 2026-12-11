@@ -9,6 +9,9 @@ namespace DevLocker.Audio
 	///
 	/// Audio sources that are returned but still playing and NOT looping will be kept "alive" until they finish playing, then returned to the pool.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	[AddComponentMenu("")] // Singleton - hide from the add component menu.
 	public class AudioSourcesGlobalPool : MonoBehaviour
 	{
@@ -16,7 +19,7 @@ namespace DevLocker.Audio
 			get {
 				if (s_IsQuitting)
 					return null;
-				
+
 				if (s_Instance == null) {
 					var go = new GameObject("AudioSourcesGlobalPool");
 					s_Instance = go.AddComponent<AudioSourcesGlobalPool>();
@@ -33,13 +36,14 @@ namespace DevLocker.Audio
 
 		private List<AudioSource> m_AudioSourcesPool = new List<AudioSource>();
 		private List<AudioSource> m_PendingReturnSources = new List<AudioSource>();
-		
+
 		private static bool s_IsQuitting = false;
-		
+
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ClearStaticsCache()
 		{
 			s_IsQuitting = false;
+			s_Instance = null;
 		}
 
 		void OnApplicationQuit()

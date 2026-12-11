@@ -14,6 +14,9 @@ namespace DevLocker.Audio
 	///
 	/// Can play multiple sounds at the same time which results in multiple AudioSources used.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	[AddComponentMenu("Audio/Audio Player")]
 	public class AudioPlayer : MonoBehaviour
 	{
@@ -142,6 +145,7 @@ namespace DevLocker.Audio
 		/// Object used by <see cref="AudioCondition"/> as context.
 		/// Works great with <see cref="Playback.DictionaryContext"/>, but you can have your custom implementation of <see cref="Playback.IValuesContainer"/>.
 		/// </summary>
+		[NonSerialized]
 		public object ConductorsConditionContext;
 
 		#region Conductor State Helpers
@@ -273,6 +277,14 @@ namespace DevLocker.Audio
 		private static void ClearStaticsCache()
 		{
 			s_Quick2DPlayer = null;
+
+			m_ActivePlayers.Clear();
+			//s_IsCustomFilterType.Clear(); // No need.
+
+			PlaybackStarted = null;
+			PlaybackPaused = null;
+			PlaybackUnpaused = null;
+			PlaybackStopped = null;
 		}
 
 		protected virtual void OnEnable()
@@ -403,7 +415,7 @@ namespace DevLocker.Audio
 		{
 			if (conductor == null)
 				throw new ArgumentNullException(nameof(conductor));
-			
+
 			ConditionalConductor[] conductors = new []{
 				new ConditionalConductor(){
 					Conductor = conductor,
@@ -413,7 +425,7 @@ namespace DevLocker.Audio
 
 			return PlayConductorImpl(settings, conductors, conductorAsset);
 		}
-		
+
 		/// <summary>
 		/// Play a list of conditional conductors, like an <see cref="AudioPlayerAsset"/> does: the first entry whose conditions pass is played.
 		/// Useful if you keep conductors in your own assets. Providing <paramref name="conductorAsset"/> is preferable but optional (used for logs and "same asset" checks).
@@ -1100,7 +1112,7 @@ namespace DevLocker.Audio
 			if (settings.Interrupter != null) {
 				settings.Interrupter.Interrupt(playback);
 			}
-			
+
 			if (settings.Delay > 0f) {
 				yield return WaitUnpausedDelay(settings.Delay);
 			}

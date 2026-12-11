@@ -17,6 +17,9 @@ namespace DevLocker.Audio.Utils.Editor
 	/// Audio utilities.
 	/// https://github.com/Unity-Technologies/UnityCsReference/blob/master/Editor/Mono/Audio/Bindings/AudioUtil.bindings.cs
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class AudioEditorUtils
 	{
 		private static GUIStyle s_PlayStopButtonStyle;

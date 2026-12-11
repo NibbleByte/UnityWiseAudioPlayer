@@ -28,6 +28,9 @@ namespace DevLocker.Audio
 
 		private AudioPlayer[] m_Players;
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Transform m_IsolateRoot;
 
 		public class AudioSourceIsolateAndFollowLink : MonoBehaviour

@@ -180,7 +180,11 @@ namespace DevLocker.Audio.Utils
 					//		"DevLocker.Audio, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 					// but Unity managedReferenceFieldTypename provides the simple assembly name and type in this format (notice the space):
 					//		"DevLocker.Audio DevLocker.Audio.AudioPlayerAsset/AudioConductor"
+#if UNITY_6000_7_OR_NEWER
+					var assembly = UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies().First(a => a.FullName.StartsWith(assemblyShortName));
+#else
 					var assembly = AppDomain.CurrentDomain.GetAssemblies().First(a => a.FullName.StartsWith(assemblyShortName));
+#endif
 					Type fieldType = assembly.GetType(typeName, throwOnError: true);
 
 					var availableTypes = TypeCache.GetTypesDerivedFrom(fieldType)
@@ -540,6 +544,9 @@ namespace DevLocker.Audio.Utils
 #endif
 		private static HashSet<object> s_References = new(200, ReferenceEqualityComparer.Default);
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private class ReferenceEqualityComparer : IEqualityComparer<object>
 		{
 			// Ensure we always do a reference check
