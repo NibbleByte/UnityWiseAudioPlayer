@@ -217,6 +217,9 @@ namespace DevLocker.Audio.Playback
 			yield break;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static System.Random s_ShuffleRandom = new System.Random();
 
 		// Fisher-Yates shuffle

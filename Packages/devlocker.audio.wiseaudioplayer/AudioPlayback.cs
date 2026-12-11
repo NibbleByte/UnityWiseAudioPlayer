@@ -218,8 +218,11 @@ namespace DevLocker.Audio
 		/// <summary>
 		/// Used by conductors to persist state per asset between usages. For example: don't repeat last clip. Try to use unique key names.
 		/// </summary>
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static Dictionary<ConductorStateKey, object> s_ConductorsPerAssetStateStorage = new Dictionary<ConductorStateKey, object>();
-		
+
 		/// <summary>
 		/// Used by conductors to persist state per playback. Will be lost after playback finishes.
 		/// Useful for communication with the running conductor.
@@ -275,7 +278,7 @@ namespace DevLocker.Audio
 			bool found = s_ConductorsPerAssetStateStorage.TryGetValue(new ConductorStateKey(conductor, asset, keyName), out object objValue);
 			return found ? (T)objValue : defaultValue;
 		}
-		
+
 		/// <summary>
 		/// Get conductor state value that is saved on this playback. Values are lost when playback ends.
 		/// Useful for communication with the running conductor.
@@ -315,7 +318,7 @@ namespace DevLocker.Audio
 		{
 			s_ConductorsPerAssetStateStorage[new ConductorStateKey(conductor, asset, keyName)] = value;
 		}
-		
+
 		/// <summary>
 		/// Set conductor state value that is saved on this playback. Values are lost when playback ends.
 		/// Useful for communication with the running conductor.

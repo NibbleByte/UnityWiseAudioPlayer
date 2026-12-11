@@ -92,6 +92,9 @@ namespace DevLocker.Audio.Utils
 	///	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 	///
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	[CustomPropertyDrawer(typeof(WiseSerializeReferenceDrawerAttribute))]
 	public class WiseSerializeReferenceBasePropertyDrawerCOPY : PropertyDrawer
 	{
@@ -532,6 +535,9 @@ namespace DevLocker.Audio.Utils
 			return clone;
 		}
 
+#if UNITY_6000_7_OR_NEWER
+		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 		private static HashSet<object> s_References = new(200, ReferenceEqualityComparer.Default);
 
 		private class ReferenceEqualityComparer : IEqualityComparer<object>

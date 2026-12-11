@@ -5,6 +5,9 @@ namespace DevLocker.Audio.Utils
 	/// <summary>
 	/// Utilities to copy audio components.
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class AudioCopyUtils
 	{
 		private static readonly AnimationCurve s_ResetCurve_CustomRolloff = new AnimationCurve(new Keyframe(0, 1, 0, 0), new Keyframe(1, 0, 0, 0));
