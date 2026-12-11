@@ -11,6 +11,9 @@ namespace DevLocker.Audio.Editor
 	/// <summary>
 	/// Display any plays/stops/pauses/unpauses done by a <see cref="AudioPlayer"/>
 	/// </summary>
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class AudioPlayerMonitorWindow : EditorWindow
 	{
 		private enum ActionType

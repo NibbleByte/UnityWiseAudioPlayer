@@ -23,8 +23,8 @@ namespace DevLocker.Audio.Utils.Editor
 	public static class AudioEditorUtils
 	{
 		private static GUIStyle s_PlayStopButtonStyle;
-		private static GUIContent s_PlayIconContent;
-		private static GUIContent s_StopIconContent;
+		private static GUIContent s_PlayIconContent = null;
+		private static GUIContent s_StopIconContent = null;
 
 		public static GUIStyle PlayStopButtonStyle {
 			get {

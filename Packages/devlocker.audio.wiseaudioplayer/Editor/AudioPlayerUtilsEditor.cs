@@ -6,6 +6,9 @@ namespace DevLocker.Audio.Utils.Editor
 	[CustomPropertyDrawer(typeof(ResourceWithVolume))]
 	[CustomPropertyDrawer(typeof(ClipWithVolume))]
 	[CustomPropertyDrawer(typeof(ClipWithVolumePitch))]
+#if UNITY_6000_7_OR_NEWER
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	internal class AudioWithVolumePropertyDrawer : PropertyDrawer
 	{
 		private const string ResourceName = nameof(ResourceWithVolume.Resource);
@@ -90,7 +93,7 @@ namespace DevLocker.Audio.Utils.Editor
 			if (supportsPitching) {
 				if (property.FindPropertyRelative(UsePitchRangeName).boolValue) {
 					height += lineHeight;
-					
+
 				} else {
 					var pitchesProperty = property.FindPropertyRelative(PitchesName);
 					if (pitchesProperty.arraySize > 0) {
@@ -173,9 +176,9 @@ namespace DevLocker.Audio.Utils.Editor
 					nextRect.y += EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
 
 					EditorGUI.PropertyField(nextRect, property.FindPropertyRelative(PitchRangeName), PitchRangeLabel);
-					
+
 				} else {
-					
+
 					var pitchesProperty = property.FindPropertyRelative(PitchesName);
 					if (pitchesProperty.arraySize > 0) {
 						var pitchesRect = position;
@@ -255,7 +258,7 @@ namespace DevLocker.Audio.Utils.Editor
 				menu.AddItem(new GUIContent("Pitch List"), !usePitchRange && property.FindPropertyRelative(PitchesName).arraySize > 0, () => {
 					var target = serializedObject.FindProperty(propertyPath);
 					var pitchesProperty = target.FindPropertyRelative(PitchesName);
-					
+
 					if (usePitchRange) {
 						pitchesProperty.ClearArray();
 					}
