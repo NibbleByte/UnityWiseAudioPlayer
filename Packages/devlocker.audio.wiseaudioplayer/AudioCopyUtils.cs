@@ -134,6 +134,7 @@ namespace DevLocker.Audio.Utils
 		{
 			destination.cutoffFrequency = source.cutoffFrequency;
 			destination.lowpassResonanceQ = source.lowpassResonanceQ;
+			destination.customCutoffCurve = source.customCutoffCurve;
 		}
 
 		public static void CopyAudioFilter(AudioReverbFilter destination, AudioReverbFilter source)
