@@ -122,12 +122,32 @@ namespace DevLocker.Audio.Playback
 		[Tooltip("Random pitch offset, rolled on every play and added on top of the pitch of the selected clip.\n\n" + AudioPlayerUtils.CentPitchHint)]
 		public PitchRange PitchRange;
 
-		public ClipWithVolumePitch[] AudioClips;
+		[Tooltip("Clips to select from. The number next to the clip is its random pick weight (Random mode only).")]
+		public ClipWithVolumePitchWeight[] AudioClips;
 
 #if UNITY_EDITOR
 		public override void OnValidate(UnityEngine.Object context)
 		{
 			base.OnValidate(context);
+
+			// Struct fields can't have default values, so new (or older) entries come with weight 0.
+			// All-zero weights mean "not set yet" - give them the default weight.
+			if (AudioClips != null && AudioClips.Length > 0 && AudioClips.All(c => c.Weight == 0)) {
+				for (int i = 0; i < AudioClips.Length; i++) {
+					AudioClips[i].Weight = AudioPlayerUtils.DefaultWeight;
+				}
+				UnityEditor.EditorUtility.SetDirty(context);
+			}
+
+			if (AudioClips != null) {
+				for (int i = 0; i < AudioClips.Length; i++) {
+					int clamped = Mathf.Clamp(AudioClips[i].Weight, AudioPlayerUtils.MinWeight, AudioPlayerUtils.MaxWeight);
+					if (clamped != AudioClips[i].Weight) {
+						AudioClips[i].Weight = clamped;
+						UnityEditor.EditorUtility.SetDirty(context);
+					}
+				}
+			}
 
 			if (AvoidRepeatingLast < 0) {
 				AvoidRepeatingLast = 0;
@@ -183,17 +203,22 @@ namespace DevLocker.Audio.Playback
 						randomLastIndices = new Queue<int>();
 					}
 
+					// If all weights are 0, every clip has an equal chance. Otherwise clips with weight 0 are never picked.
+					bool useWeights = AudioClips.Any(c => c.Weight > 0);
+
 					var clipIndexPairs = AudioClips
 						.Select((c, i) => KeyValuePair.Create(c, i))
 						.Where(pair => !randomLastIndices.Contains(pair.Value))
+						.Where(pair => !useWeights || pair.Key.Weight > 0)
 						.ToList();
 
 					if (clipIndexPairs.Count == 0) {
+						// The last played clip had a weight above 0 (or weights aren't used), so it's a valid pick.
 						var lastIndex = randomLastIndices.Dequeue();
 						clipIndexPairs.Add(KeyValuePair.Create(AudioClips[lastIndex], lastIndex));
 					}
 
-					var clipIndexPair = clipIndexPairs[UnityEngine.Random.Range(0, clipIndexPairs.Count)];
+					var clipIndexPair = useWeights ? PickWeighted(clipIndexPairs) : clipIndexPairs[UnityEngine.Random.Range(0, clipIndexPairs.Count)];
 
 					playback.PlayClip(clipIndexPair.Key, volumeOffsetDB, pitchOffsetCents);
 
@@ -221,6 +246,26 @@ namespace DevLocker.Audio.Playback
 		[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 #endif
 		private static System.Random s_ShuffleRandom = new System.Random();
+
+		/// <summary>
+		/// Pick one entry with chance proportional to its weight. Entries must have weight above 0.
+		/// </summary>
+		private static KeyValuePair<ClipWithVolumePitchWeight, int> PickWeighted(List<KeyValuePair<ClipWithVolumePitchWeight, int>> pairs)
+		{
+			int totalWeight = 0;
+			foreach (var pair in pairs) {
+				totalWeight += pair.Key.Weight;
+			}
+
+			int roll = UnityEngine.Random.Range(0, totalWeight);
+			foreach (var pair in pairs) {
+				roll -= pair.Key.Weight;
+				if (roll < 0)
+					return pair;
+			}
+
+			return pairs[pairs.Count - 1];
+		}
 
 		// Fisher-Yates shuffle
 		// https://xlinux.nist.gov/dads/HTML/fisherYatesShuffle.html

@@ -7,7 +7,7 @@ namespace DevLocker.Audio.Utils
 {
 	/// <summary>
 	/// Shared constants and helpers used by the audio data helper structs below
-	/// (<see cref="ResourceWithVolume"/>, <see cref="ClipWithVolume"/>, <see cref="ClipWithVolumePitch"/>).
+	/// (<see cref="ResourceWithVolume"/>, <see cref="ClipWithVolume"/>, <see cref="ClipWithVolumePitch"/>, <see cref="ClipWithVolumePitchWeight"/>).
 	/// </summary>
 	public static class AudioPlayerUtils
 	{
@@ -45,7 +45,11 @@ namespace DevLocker.Audio.Utils
 		public const string VolumeRangeHint = "Random volume offset in whole decibels, rolled on every play and added on top of the clip volume.\nThe final volume is clamped to [-80, 0] dB.";
 		public const string PitchRangeHint = "Random pitch offset in cents, rolled on every play and added on top of the clip pitch.\n\n" + CentPitchHint;
 		public const string UsePitchRangeHint = "A pitch will randomly be selected from this range.\nHas priority over the pitches list - if used, the list is ignored.\n\n" + CentPitchHint;
-		public const string RangeStepHint = "Roll only values divisible by this step (positive or negative), so the randomization is noticeable enough.\nExample: range [-200, 200] with step 100 rolls -200, -100, 0, 100 or 200.\n\n0 means no step - any value in the range.";
+		public const int MinWeight = 0;
+		public const int MaxWeight = 100;
+		public const int DefaultWeight = 50;
+		public const string WeightHint = "Random pick weight [0, 100]. The chance of a clip is its weight divided by the sum of all weights.\nUsed only in Random mode. 0 means the clip is never picked (if all weights are 0, every clip has an equal chance).";
+		public const string RangeStepHint ="Roll only values divisible by this step (positive or negative), so the randomization is noticeable enough.\nExample: range [-200, 200] with step 100 rolls -200, -100, 0, 100 or 200.\n\n0 means no step - any value in the range.";
 
 		/// <summary>
 		/// Returns the given mixer group and all of its child groups in the same mixer.
@@ -316,5 +320,68 @@ namespace DevLocker.Audio.Utils
 
 			return extraOffsetCents;
 		}
+	}
+
+	/// <summary>
+	/// <see cref="ClipWithVolumePitch"/> plus a random pick weight. Use in collections played in random order.
+	/// Converts implicitly to <see cref="ClipWithVolumePitch"/>, so it can be played the same way.
+	/// NOTE: being a struct, new instances start with weight 0. Owners should replace all-zero weights with
+	///		  <see cref="AudioPlayerUtils.DefaultWeight"/> in OnValidate (as PlayCollectionAudioConductor does).
+	/// </summary>
+	[Serializable]
+	public struct ClipWithVolumePitchWeight
+	{
+		public AudioClip Clip;
+
+		[Tooltip(AudioPlayerUtils.WeightHint)]
+		public int Weight;
+
+		/// <summary>
+		/// Constant volume, without the randomization range. Check <see cref="GetPlayVolume"/>.
+		/// </summary>
+		public float Volume => AudioVolumeUtils.DecibelToFloat(VolumeDB);
+
+		[FieldUnitDecorator("dB", AudioPlayerUtils.VolumeDBHint, MinValue = AudioPlayerUtils.MinVolumeDB, MaxValue = AudioPlayerUtils.MaxVolumeDB)]
+		public float VolumeDB;
+
+		[Tooltip(AudioPlayerUtils.VolumeRangeHint)]
+		public bool UseVolumeRange;
+
+		[Tooltip(AudioPlayerUtils.VolumeRangeHint)]
+		public VolumeRange VolumeRange;
+
+		[Tooltip(AudioPlayerUtils.UsePitchRangeHint)]
+		public bool UsePitchRange;
+
+		[Tooltip(AudioPlayerUtils.UsePitchRangeHint)]
+		public PitchRange PitchRange;
+
+		[Tooltip("A pitch will randomly be selected from this list.\nIgnored if the pitch range is used.\n\n" + AudioPlayerUtils.CentPitchHint)]
+		[FieldUnitDecorator("ct", "Cents")]
+		public int[] Pitches;
+
+		public static implicit operator ClipWithVolumePitch(ClipWithVolumePitchWeight clip) => new ClipWithVolumePitch {
+			Clip = clip.Clip,
+			VolumeDB = clip.VolumeDB,
+			UseVolumeRange = clip.UseVolumeRange,
+			VolumeRange = clip.VolumeRange,
+			UsePitchRange = clip.UsePitchRange,
+			PitchRange = clip.PitchRange,
+			Pitches = clip.Pitches,
+		};
+
+		/// <inheritdoc cref="ClipWithVolumePitch.GetPlayVolume"/>
+		public float GetPlayVolume(int extraOffsetDB = 0) => ((ClipWithVolumePitch)this).GetPlayVolume(extraOffsetDB);
+
+		/// <inheritdoc cref="ClipWithVolumePitch.GetPlayVolumeDB"/>
+		public float GetPlayVolumeDB(int extraOffsetDB = 0) => ((ClipWithVolumePitch)this).GetPlayVolumeDB(extraOffsetDB);
+
+		public bool HasPitchesList => Pitches != null && Pitches.Length > 0;
+
+		/// <inheritdoc cref="ClipWithVolumePitch.HasPitchVariation"/>
+		public bool HasPitchVariation => UsePitchRange || HasPitchesList;
+
+		/// <inheritdoc cref="ClipWithVolumePitch.GetRandomPitch"/>
+		public int GetRandomPitch(int extraOffsetCents = 0) => ((ClipWithVolumePitch)this).GetRandomPitch(extraOffsetCents);
 	}
 }

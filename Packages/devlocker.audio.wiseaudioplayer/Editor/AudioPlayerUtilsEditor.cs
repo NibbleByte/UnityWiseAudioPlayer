@@ -6,6 +6,7 @@ namespace DevLocker.Audio.Utils.Editor
 	[CustomPropertyDrawer(typeof(ResourceWithVolume))]
 	[CustomPropertyDrawer(typeof(ClipWithVolume))]
 	[CustomPropertyDrawer(typeof(ClipWithVolumePitch))]
+	[CustomPropertyDrawer(typeof(ClipWithVolumePitchWeight))]
 #if UNITY_6000_7_OR_NEWER
 	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 #endif
@@ -25,6 +26,7 @@ namespace DevLocker.Audio.Utils.Editor
 		private const string PitchRangeMinName = nameof(PitchRange.Min);
 		private const string PitchRangeMaxName = nameof(PitchRange.Max);
 		private const string PitchRangeStepName = nameof(PitchRange.Step);
+		private const string WeightName = nameof(ClipWithVolumePitchWeight.Weight);
 
 		private const int DefaultVolumeRangeMinDB = -6;
 		private const int DefaultVolumeRangeMaxDB = 0;
@@ -34,6 +36,7 @@ namespace DevLocker.Audio.Utils.Editor
 		private const int DefaultPitchListValue = 100;
 
 		private const float VolumeWidth = 65f;
+		private const float WeightWidth = 32f;
 		private const float VolumePadding = 4f;
 
 		/// <summary>
@@ -52,8 +55,11 @@ namespace DevLocker.Audio.Utils.Editor
 
 		private static readonly GUIContent VolumeRangeLabel = new GUIContent("Volume Range", AudioPlayerUtils.VolumeRangeHint);
 		private static readonly GUIContent PitchRangeLabel = new GUIContent("Pitch Range", AudioPlayerUtils.PitchRangeHint);
+		private static readonly GUIContent WeightTooltip = new GUIContent("", AudioPlayerUtils.WeightHint);
 
-		private static bool SupportsPitching(SerializedProperty property) => property.type == nameof(ClipWithVolumePitch);
+		private static bool SupportsPitching(SerializedProperty property) => property.type == nameof(ClipWithVolumePitch) || property.type == nameof(ClipWithVolumePitchWeight);
+
+		private static bool SupportsWeight(SerializedProperty property) => property.type == nameof(ClipWithVolumePitchWeight);
 
 		/// <summary>
 		/// Is any optional feature used - if not, no foldout is drawn as there is nothing to show.
@@ -144,12 +150,33 @@ namespace DevLocker.Audio.Utils.Editor
 			var resourceRect = mainLineRect;
 			resourceRect.xMax = volumeRect.x - VolumePadding;
 
+			// Weight is drawn between the clip and the volume.
+			bool supportsWeight = SupportsWeight(property);
+			var weightRect = volumeRect;
+			if (supportsWeight) {
+				weightRect.width = WeightWidth;
+				weightRect.x = volumeRect.x - VolumePadding - WeightWidth;
+				resourceRect.xMax = weightRect.x - VolumePadding;
+			}
+
 			if (hasAnyFeature) {
 				property.isExpanded = EditorGUI.Foldout(foldoutRect, property.isExpanded, GUIContent.none);
 			}
 
 			EditorGUI.PropertyField(resourceRect, resourceProperty, new GUIContent(""), true);
 			EditorGUI.PropertyField(volumeRect, volumeProperty, new GUIContent(""), true);
+
+			if (supportsWeight) {
+				// No label - the tooltip explains the field.
+				GUI.Label(weightRect, WeightTooltip);
+
+				var weightProperty = property.FindPropertyRelative(WeightName);
+				EditorGUI.BeginChangeCheck();
+				int weight = EditorGUI.IntField(weightRect, GUIContent.none, weightProperty.intValue);
+				if (EditorGUI.EndChangeCheck()) {
+					weightProperty.intValue = Mathf.Clamp(weight, AudioPlayerUtils.MinWeight, AudioPlayerUtils.MaxWeight);
+				}
+			}
 
 			if (GUI.Button(optionsRect, new GUIContent("", "Randomization options."), OptionsStyle)) {
 				ShowOptionsMenu(optionsRect, property, supportsPitching);
