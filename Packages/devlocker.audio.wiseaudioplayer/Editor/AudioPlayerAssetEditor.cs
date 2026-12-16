@@ -42,7 +42,7 @@ namespace DevLocker.Audio.Utils.Editor
 				}
 
 				if (property.propertyPath == nameof(AudioPlayerAsset.Settings)) {
-					DrawChildrenInline(property);
+					DevLocker.Audio.Editor.AudioPlaybackSettingsDrawer.DrawContentsLayout(property);
 					continue;
 				}
 
@@ -58,22 +58,6 @@ namespace DevLocker.Audio.Utils.Editor
 			DrawTemplateComponents(serializedObject.FindProperty(nameof(AudioPlayerAsset.Settings) + "." + nameof(AudioPlaybackSettings.Template)));
 
 			serializedObject.ApplyModifiedProperties();
-		}
-
-		private static void DrawChildrenInline(SerializedProperty parent)
-		{
-			SerializedProperty child = parent.Copy();
-			SerializedProperty end = parent.GetEndProperty();
-
-			if (!child.NextVisible(true))
-				return;
-
-			while (!SerializedProperty.EqualContents(child, end)) {
-				EditorGUILayout.PropertyField(child, true);
-
-				if (!child.NextVisible(false))
-					break;
-			}
 		}
 
 		private void DrawTemplateComponents(SerializedProperty templateProperty)
