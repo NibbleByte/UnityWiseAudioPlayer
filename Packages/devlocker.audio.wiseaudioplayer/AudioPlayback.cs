@@ -18,6 +18,31 @@ namespace DevLocker.Audio
 	}
 
 	/// <summary>
+	/// Shape of a volume fade.
+	/// See <see cref="AudioVolumeUtils.EvaluateFadeCurve"/>.
+	/// </summary>
+	public enum AudioFadeCurve
+	{
+		Linear = 0,
+
+		// Fade in rises fast at the start, then levels off.
+		Log3 = 1,
+		Sine = 2,
+		Log1 = 3,
+
+		// Fade in rises fast at the start and the end, slower in the middle.
+		InvSCurve = 4,
+
+		// Fade in rises slowly at the start and the end, faster in the middle.
+		SCurve = 5,
+
+		// Fade in starts slowly, then rises fast at the end.
+		Exp1 = 6,
+		SineRecip = 7,
+		Exp3 = 8,
+	}
+
+	/// <summary>
 	/// Settings used when playing conductors - via <see cref="AudioPlayerAsset"/> or standalone via <see cref="AudioPlayer.PlayConductor"/>.
 	/// They override the <see cref="AudioPlayer"/> settings.
 	/// </summary>
@@ -66,6 +91,35 @@ namespace DevLocker.Audio
 			}
 		}
 
+		[Serializable]
+		public struct FadeSettings
+		{
+			[Min(0f)]
+			[Tooltip("Seconds to fade. 0 means no fade.")]
+			public float Duration;
+
+			[Tooltip("Shape of the fade.")]
+			public AudioFadeCurve Curve;
+
+			public bool IsUsed => Duration > 0f;
+
+			public FadeSettings(float duration, AudioFadeCurve curve = AudioFadeCurve.Linear)
+			{
+				Duration = duration;
+				Curve = curve;
+			}
+
+			public void OnValidate(UnityEngine.Object context)
+			{
+	#if UNITY_EDITOR
+				if (Duration < 0f) {
+					Duration = 0f;
+					UnityEditor.EditorUtility.SetDirty(context);
+				}
+	#endif
+			}
+		}
+
 		[Tooltip("How the sound repeats. Loop With Interval adds seconds of silence after each play.\n\nSome conductors ignore this and loop on their own.\nOverrides the AudioPlayer setting.")]
 		public RepeatSettings Repeat;
 
@@ -75,6 +129,14 @@ namespace DevLocker.Audio
 
 		[Tooltip("Seconds to wait before the asset starts. Not repeated when looping.")]
 		public float Delay;
+
+		[Tooltip("Seconds to fade the volume in from silence when the asset starts (after Delay), and the shape of the fade.\n" +
+			"Not repeated when looping. Pausing the player pauses the fade too.\n\n" +
+			" > Log3, Sine, Log1 - rise fast at the start, then level off.\n" +
+			" > Linear - steady rise.\n" +
+			" > SCurve - slow at the start and the end. InvSCurve - the opposite.\n" +
+			" > Exp1, SineRecip, Exp3 - start slowly, rise fast at the end.")]
+		public FadeSettings FadeIn;
 
 		[Tooltip("Mixer group to output to. Overrides the AudioPlayer's mixer. If empty, uses the template's mixer.")]
 		public AudioMixerGroup OutputMixer;
@@ -102,6 +164,7 @@ namespace DevLocker.Audio
 		public void OnValidate(UnityEngine.Object context)
 		{
 			Repeat.OnValidate(context);
+			FadeIn.OnValidate(context);
 
 			if (Interrupter != null) {
 				Interrupter.OnValidate(context);
@@ -168,9 +231,9 @@ namespace DevLocker.Audio
 	public abstract class AudioInterrupter
 	{
 		/// <summary>
-		/// Tooltip for the fade out duration field implementations may have.
+		/// Tooltip for the fade out field implementations may have.
 		/// </summary>
-		protected const string FadeOutDurationTooltip = "Seconds to fade out the interrupted sounds. 0 stops them instantly.";
+		protected const string FadeOutTooltip = "Seconds to fade out the interrupted sounds, and the shape of the fade. 0 stops them instantly.";
 
 		/// <summary>
 		/// Tooltip for the all players field implementations may have.
@@ -228,10 +291,33 @@ namespace DevLocker.Audio
 
 		public AudioTag[] Tags { get; internal set; } = Array.Empty<AudioTag>();
 
+		/// <summary>
+		/// Volume set by the conductor (including the player's volume), before any fades.
+		/// Conductors should set this instead of <see cref="AudioSource.volume"/>, so fades are applied on top.
+		/// </summary>
+		public float Volume
+		{
+			get => m_Volume;
+			set {
+				m_Volume = value;
+				ApplyVolume();
+			}
+		}
+		private float m_Volume = 1f;
+
+		// Gains multiplied with the volume. Separate, so the fades don't fight each other or the conductor.
+		internal enum FadeGain
+		{
+			FadeIn,			// Fade in at the start of the playback.
+			Interruption,	// Fade out on stop or pause, back in on unpause.
+		}
+		private float m_FadeInGain = 1f;
+		private float m_InterruptionGain = 1f;
+
 		internal Coroutine ConductorCoroutine;
 		internal Coroutine StopFadeCoroutine;
 		internal Coroutine PauseFadeCoroutine;
-		internal float PauseInitialVolume;
+		internal Coroutine FadeInCoroutine;
 
 		internal float NextPlayTime;						// For LoopWithInterval mode.
 		internal bool LastIsPlayingForLoopWithInterval;		// For LoopWithInterval mode.
@@ -477,7 +563,7 @@ namespace DevLocker.Audio
 			AudioSource.clip = clip;
 			AudioSource.pitch = pitch;
 
-			AudioSource.volume = volume * Player.Volume;
+			Volume = volume * Player.Volume;
 			AudioSource.Play();
 		}
 
@@ -491,7 +577,7 @@ namespace DevLocker.Audio
 
 			// So it shows up correctly in the audio monitor window.
 			AudioSource.clip = clip;
-			AudioSource.volume = volume * Player.Volume;
+			Volume = volume * Player.Volume;
 
 			AudioSource.PlayOneShot(clip);
 		}
@@ -511,7 +597,7 @@ namespace DevLocker.Audio
 			// Rolls the volume randomization range (if used), so call it only once.
 			float volume = clipPair.GetPlayVolume(volumeOffsetDB);
 
-			AudioSource.volume = volume * Player.Volume;
+			Volume = volume * Player.Volume;
 			AudioSource.Play();
 		}
 
@@ -533,7 +619,7 @@ namespace DevLocker.Audio
 			// Rolls the volume randomization range (if used), so call it only once.
 			float volume = clipPair.GetPlayVolume(volumeOffsetDB);
 
-			AudioSource.volume = volume * Player.Volume;
+			Volume = volume * Player.Volume;
 			AudioSource.Play();
 		}
 
@@ -565,7 +651,7 @@ namespace DevLocker.Audio
 			AudioSource.pitch = pitch;
 
 			// Rolls the volume randomization range (if used).
-			AudioSource.volume = resourcePair.GetPlayVolume(volumeOffsetDB) * Player.Volume;
+			Volume = resourcePair.GetPlayVolume(volumeOffsetDB) * Player.Volume;
 			AudioSource.Play();
 		}
 
@@ -597,18 +683,74 @@ namespace DevLocker.Audio
 			}
 		}
 
-		internal IEnumerator FadeVolumeCrt(float fadeSeconds, float workingVolume, bool fadeIn, Action callbackOnFinish = null)
+		internal void StopFadeInCoroutine()
 		{
-			float startTime = Time.unscaledTime;
-			float startVolume = fadeIn ? 0f : workingVolume;
-			float endVolume = fadeIn ? workingVolume : 0f;
+			if (FadeInCoroutine != null) {
+				Player.StopCoroutine(FadeInCoroutine);
+				FadeInCoroutine = null;
+			}
+		}
 
-			while (Time.unscaledTime - startTime < fadeSeconds) {
-				AudioSource.volume = Mathf.Lerp(startVolume, endVolume, (Time.unscaledTime - startTime) / fadeSeconds);
+		/// <summary>
+		/// Starts the playback silent and fades it in. The fade waits while the player is paused.
+		/// </summary>
+		internal void StartFadeIn(AudioPlaybackSettings.FadeSettings fadeIn)
+		{
+			StopFadeInCoroutine();
+
+			if (!fadeIn.IsUsed)
+				return;
+
+			SetGain(FadeGain.FadeIn, 0f);
+			FadeInCoroutine = Player.StartCoroutine(FadeGainCrt(FadeGain.FadeIn, 1f, fadeIn.Duration, fadeIn.Curve, waitWhilePaused: true, () => FadeInCoroutine = null));
+		}
+
+		/// <summary>
+		/// Fades the given gain from its current value to <paramref name="targetGain"/>.
+		/// </summary>
+		internal IEnumerator FadeGainCrt(FadeGain gain, float targetGain, float fadeSeconds, AudioFadeCurve curve, bool waitWhilePaused, Action callbackOnFinish = null)
+		{
+			float startGain = GetGain(gain);
+			float passedTime = 0f;
+
+			while (passedTime < fadeSeconds) {
+				float t = AudioVolumeUtils.EvaluateFadeCurve(curve, passedTime / fadeSeconds);
+				SetGain(gain, Mathf.LerpUnclamped(startGain, targetGain, t));
+
 				yield return null;
+
+				if (!waitWhilePaused || !IsPaused) {
+					passedTime += Time.unscaledDeltaTime;
+				}
 			}
 
+			SetGain(gain, targetGain);
+
 			callbackOnFinish?.Invoke();
+		}
+
+		private float GetGain(FadeGain gain) => gain switch {
+			FadeGain.FadeIn => m_FadeInGain,
+			FadeGain.Interruption => m_InterruptionGain,
+			_ => throw new ArgumentOutOfRangeException(nameof(gain), gain, null),
+		};
+
+		private void SetGain(FadeGain gain, float value)
+		{
+			switch (gain) {
+				case FadeGain.FadeIn: m_FadeInGain = value; break;
+				case FadeGain.Interruption: m_InterruptionGain = value; break;
+				default: throw new ArgumentOutOfRangeException(nameof(gain), gain, null);
+			}
+
+			ApplyVolume();
+		}
+
+		private void ApplyVolume()
+		{
+			if (AudioSource) {
+				AudioSource.volume = m_Volume * m_FadeInGain * m_InterruptionGain;
+			}
 		}
 
 		#endregion

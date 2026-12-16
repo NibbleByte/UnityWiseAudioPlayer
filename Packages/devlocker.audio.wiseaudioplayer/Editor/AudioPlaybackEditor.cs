@@ -266,6 +266,43 @@ namespace DevLocker.Audio.Editor
 		}
 	}
 
+	[CustomPropertyDrawer(typeof(AudioPlaybackSettings.FadeSettings))]
+	public class FadeSettingsDrawer : PropertyDrawer
+	{
+		public override float GetPropertyHeight(SerializedProperty property, GUIContent label) => EditorGUIUtility.singleLineHeight;
+
+		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+		{
+			label = EditorGUI.BeginProperty(position, label, property);
+
+			position = EditorGUI.PrefixLabel(position, GUIUtility.GetControlID(FocusType.Passive), label);
+
+			int indentLevel = EditorGUI.indentLevel;
+			EditorGUI.indentLevel = 0;
+
+			var durationProp = property.FindPropertyRelative(nameof(AudioPlaybackSettings.FadeSettings.Duration));
+			var curveProp = property.FindPropertyRelative(nameof(AudioPlaybackSettings.FadeSettings.Curve));
+
+			const float spacing = 4f;
+			Rect durationRect = position;
+			durationRect.width = (position.width - spacing) * 0.4f;
+
+			Rect curveRect = position;
+			curveRect.xMin = durationRect.xMax + spacing;
+
+			EditorGUI.PropertyField(durationRect, durationProp, GUIContent.none);
+
+			// The curve doesn't matter without a duration.
+			using (new EditorGUI.DisabledScope(durationProp.floatValue <= 0f && !durationProp.hasMultipleDifferentValues)) {
+				EditorGUI.PropertyField(curveRect, curveProp, GUIContent.none);
+			}
+
+			EditorGUI.indentLevel = indentLevel;
+
+			EditorGUI.EndProperty();
+		}
+	}
+
 	[CustomPropertyDrawer(typeof(AudioCondition))]
 	public class AudioConditionDrawer : WiseSerializeReferenceBasePropertyDrawerCOPY
 	{

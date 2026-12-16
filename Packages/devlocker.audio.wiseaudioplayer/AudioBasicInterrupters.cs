@@ -39,16 +39,15 @@ namespace DevLocker.Audio.Playback
 		[Tooltip(AllPlayersTooltip)]
 		public bool AllPlayers;
 
-		[Min(0f)]
-		[Tooltip(FadeOutDurationTooltip)]
-		public float FadeOutDuration;
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut;
 
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (AllPlayers) {
-				AudioPlayer.StopAllPlayersExcept(playback, FadeOutDuration);
+				AudioPlayer.StopAllPlayersExcept(playback, FadeOut);
 			} else {
-				playback.Player.StopAllExcept(playback, FadeOutDuration);
+				playback.Player.StopAllExcept(playback, FadeOut);
 			}
 		}
 	}
@@ -59,17 +58,16 @@ namespace DevLocker.Audio.Playback
 		[Tooltip(AllPlayersTooltip)]
 		public bool AllPlayers;
 
-		[Min(0f)]
-		[Tooltip(FadeOutDurationTooltip)]
-		public float FadeOutDuration;
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut;
 
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (playback.ConductorAsset != null) {
 				if (AllPlayers) {
-					AudioPlayer.StopAllPlayersFromConductorAsset(playback.ConductorAsset, playback, FadeOutDuration);
+					AudioPlayer.StopAllPlayersFromConductorAsset(playback.ConductorAsset, playback, FadeOut);
 				} else {
-					playback.Player.StopAllFromConductorAsset(playback.ConductorAsset, playback, FadeOutDuration);
+					playback.Player.StopAllFromConductorAsset(playback.ConductorAsset, playback, FadeOut);
 				}
 			} else {
 				Debug.LogWarning($"Trying to interrupt audio player, but no valid conductor asset was used.", playback.Player);
@@ -83,9 +81,8 @@ namespace DevLocker.Audio.Playback
 		[Tooltip(AllPlayersTooltip)]
 		public bool AllPlayers;
 
-		[Min(0f)]
-		[Tooltip(FadeOutDurationTooltip)]
-		public float FadeOutDuration;
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut;
 		
 		[Tooltip("Stops sounds played by any of these assets (" + nameof(AudioPlayerAsset) + " or other).")]
 		public UnityEngine.Object[] Assets = Array.Empty<UnityEngine.Object>();
@@ -93,9 +90,9 @@ namespace DevLocker.Audio.Playback
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (AllPlayers) {
-				AudioPlayer.StopAllPlayersFromAnyConductorAsset(Assets, playback, FadeOutDuration);
+				AudioPlayer.StopAllPlayersFromAnyConductorAsset(Assets, playback, FadeOut);
 			} else {
-				playback.Player.StopAllFromAnyConductorAsset(Assets, playback, FadeOutDuration);
+				playback.Player.StopAllFromAnyConductorAsset(Assets, playback, FadeOut);
 			}
 		}
 		
@@ -118,9 +115,8 @@ namespace DevLocker.Audio.Playback
 		[Tooltip(AllPlayersTooltip)]
 		public bool AllPlayers;
 
-		[Min(0f)]
-		[Tooltip(FadeOutDurationTooltip)]
-		public float FadeOutDuration;
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut;
 
 		[Tooltip("Stops sounds whose asset has any of these tags.")]
 		public AudioTag[] Tags = Array.Empty<AudioTag>();
@@ -128,9 +124,9 @@ namespace DevLocker.Audio.Playback
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (AllPlayers) {
-				AudioPlayer.StopAllPlayersWithAnyTag(Tags, playback, FadeOutDuration);
+				AudioPlayer.StopAllPlayersWithAnyTag(Tags, playback, FadeOut);
 			} else {
-				playback.Player.StopAllWithAnyTag(Tags, playback, FadeOutDuration);
+				playback.Player.StopAllWithAnyTag(Tags, playback, FadeOut);
 			}
 		}
 
@@ -153,9 +149,8 @@ namespace DevLocker.Audio.Playback
 		[Tooltip(AllPlayersTooltip)]
 		public bool AllPlayers;
 
-		[Min(0f)]
-		[Tooltip(FadeOutDurationTooltip)]
-		public float FadeOutDuration;
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut;
 
 		[Tooltip("Stops sounds routed to any of these mixer groups or their child groups.")]
 		public AudioMixerGroup[] OutputMixers = Array.Empty<AudioMixerGroup>();
@@ -163,9 +158,9 @@ namespace DevLocker.Audio.Playback
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (AllPlayers) {
-				AudioPlayer.StopAllPlayersWithAnyOutputMixer(OutputMixers, playback, FadeOutDuration);
+				AudioPlayer.StopAllPlayersWithAnyOutputMixer(OutputMixers, playback, FadeOut);
 			} else {
-				playback.Player.StopAllWithAnyOutputMixer(OutputMixers, playback, FadeOutDuration);
+				playback.Player.StopAllWithAnyOutputMixer(OutputMixers, playback, FadeOut);
 			}
 		}
 

@@ -254,8 +254,8 @@ namespace DevLocker.Audio
 		[Tooltip("How the sound repeats. Loop With Interval adds seconds of silence after each play.\n\nOverridden when an audio asset is played.")]
 		private AudioPlaybackSettings.RepeatSettings m_Repeat;
 
-		[Tooltip("Fade duration in seconds when sounds are stopped, paused or unpaused. 0 means instant.")]
-		public float InterruptionFadeDuration = 0.2f;
+		[Tooltip("Fade when sounds are stopped, paused or unpaused: seconds and the shape of the fade. 0 means instant.")]
+		public AudioPlaybackSettings.FadeSettings InterruptionFade = new AudioPlaybackSettings.FadeSettings(0.2f);
 
 		[Range(0f, 1f)]
 		[SerializeField]
@@ -331,10 +331,7 @@ namespace DevLocker.Audio
 #if UNITY_EDITOR
 			AudioReference.OnValidate(this);
 
-			if (InterruptionFadeDuration < 0f) {
-				InterruptionFadeDuration = 0f;
-				UnityEditor.EditorUtility.SetDirty(this);
-			}
+			InterruptionFade.OnValidate(this);
 
 			m_Repeat.OnValidate(this);
 
@@ -499,22 +496,22 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
-		/// Stop all currently playing sounds. If <see cref="InterruptionFadeDuration"/> is non-zero value, will fade the sound first, then stop it.
+		/// Stop all currently playing sounds. If <see cref="InterruptionFade"/> is used, will fade the sound first, then stop it.
 		/// </summary>
 		[ContextMenu("Stop")]
 		public void Stop()
 		{
-			Stop(InterruptionFadeDuration);
+			Stop(InterruptionFade);
 		}
 
 		/// <summary>
-		/// Stop all currently playing sounds. If <see cref="interruptionFadeDuration"/> is non-zero value, will fade the sound first, then stop it.
+		/// Stop all currently playing sounds. If <paramref name="fadeOut"/> is used, will fade the sound first, then stop it.
 		/// </summary>
-		public virtual void Stop(float interruptionFadeDuration)
+		public virtual void Stop(AudioPlaybackSettings.FadeSettings fadeOut)
 		{
 			IsPaused = false;
 
-			if (interruptionFadeDuration > 0f) {
+			if (fadeOut.IsUsed) {
 
 				foreach(var playback in m_ActivePlaybacks.ToList()) {
 					if (playback.IsPlaying && playback.StopFadeCoroutine == null) {
@@ -523,11 +520,12 @@ namespace DevLocker.Audio
 
 						// If fading to stop replaces fading to pause.
 						playback.StopPauseFadeCoroutine();
+						playback.StopFadeInCoroutine();
 
 						// If still playing, try fading it out.
 						if (playback.IsPlaying) {
 							var callbackState = playback;    // Closure capture for the callback.
-							playback.StopFadeCoroutine = StartCoroutine(playback.FadeVolumeCrt(interruptionFadeDuration, playback.AudioSource.volume, fadeIn: false, () => {
+							playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
 								ReleaseAudioPlayback(callbackState);
 							}));
 
@@ -551,20 +549,20 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
-		/// Stop specific playback. If <see cref="InterruptionFadeDuration"/> is non-zero value, will fade the sound first, then stop it.
+		/// Stop specific playback. If <see cref="InterruptionFade"/> is used, will fade the sound first, then stop it.
 		/// </summary>
-		public virtual void Stop(AudioPlayback playback) => Stop(playback, InterruptionFadeDuration);
+		public virtual void Stop(AudioPlayback playback) => Stop(playback, InterruptionFade);
 
 		/// <summary>
-		/// Stop specific playback. If <see cref="interruptionFadeDuration"/> is non-zero value, will fade the sound first, then stop it.
+		/// Stop specific playback. If <paramref name="fadeOut"/> is used, will fade the sound first, then stop it.
 		/// </summary>
-		public virtual void Stop(AudioPlayback playback, float interruptionFadeDuration)
+		public virtual void Stop(AudioPlayback playback, AudioPlaybackSettings.FadeSettings fadeOut)
 		{
 			// Not one of ours or it already finished.
 			if (!m_ActivePlaybacks.Contains(playback))
 				return;
 
-			if (interruptionFadeDuration > 0f && !IsPaused) {
+			if (fadeOut.IsUsed && !IsPaused) {
 
 				if (playback.IsPlaying && playback.StopFadeCoroutine == null) {
 					playback.StopConductorCoroutine();
@@ -572,11 +570,12 @@ namespace DevLocker.Audio
 
 					// If fading to stop replaces fading to pause.
 					playback.StopPauseFadeCoroutine();
+					playback.StopFadeInCoroutine();
 
 					// If still playing, try fading it out.
 					if (playback.IsPlaying) {
 						var callbackState = playback;    // Closure capture for the callback.
-						playback.StopFadeCoroutine = StartCoroutine(playback.FadeVolumeCrt(interruptionFadeDuration, playback.AudioSource.volume, fadeIn: false, () => {
+						playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
 							ReleaseAudioPlayback(callbackState);
 						}));
 
@@ -603,7 +602,7 @@ namespace DevLocker.Audio
 
 			IsPaused = true;
 
-			if (InterruptionFadeDuration > 0f) {
+			if (InterruptionFade.IsUsed) {
 
 				foreach (var playback in m_ActivePlaybacks) {
 					if (playback.IsPlaying && playback.StopFadeCoroutine == null) {
@@ -612,8 +611,7 @@ namespace DevLocker.Audio
 						playback.StopPauseFadeCoroutine();
 
 						var callbackState = playback;    // Closure capture for the callback.
-						playback.PauseInitialVolume = playback.PauseInitialVolume > 0f ? playback.PauseInitialVolume : playback.AudioSource.volume;
-						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeVolumeCrt(InterruptionFadeDuration, playback.PauseInitialVolume, fadeIn: false, () => {
+						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
 							callbackState.AudioSource.Pause();
 						}));
 
@@ -642,7 +640,7 @@ namespace DevLocker.Audio
 
 			IsPaused = false;
 
-			if (InterruptionFadeDuration > 0f) {
+			if (InterruptionFade.IsUsed) {
 				foreach (var playback in m_ActivePlaybacks) {
 					if (playback.AudioSource && playback.StopFadeCoroutine == null) {
 
@@ -650,9 +648,7 @@ namespace DevLocker.Audio
 						playback.StopPauseFadeCoroutine();
 
 						playback.AudioSource.UnPause();
-						float workingVolume = playback.PauseInitialVolume > 0f ? playback.PauseInitialVolume : m_Volume;
-						playback.PauseInitialVolume = 0f;
-						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeVolumeCrt(InterruptionFadeDuration, workingVolume, fadeIn: true));
+						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 1f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false));
 
 						PlaybackUnpaused?.Invoke(playback);
 					}
@@ -673,7 +669,7 @@ namespace DevLocker.Audio
 
 		/// <summary>
 		/// Destroy the component + audio source OR the whole game object.
-		/// If <see cref="InterruptionFadeDuration"/> is non-zero value, will fade the sound first, then destroy it.
+		/// If <see cref="InterruptionFade"/> is used, will fade the sound first, then destroy it.
 		/// </summary>
 		public virtual void DestroyPlayer(bool destroyGameObject)
 		{
@@ -685,7 +681,7 @@ namespace DevLocker.Audio
 				}
 			};
 
-			if (InterruptionFadeDuration > 0f) {
+			if (InterruptionFade.IsUsed) {
 
 				bool anyFades = false;
 
@@ -697,6 +693,7 @@ namespace DevLocker.Audio
 
 						// If fading to stop replaces fading to pause.
 						playback.StopPauseFadeCoroutine();
+						playback.StopFadeInCoroutine();
 
 						bool wasStopping = playback.StopFadeCoroutine != null;
 						// Overrides any Stop() fading out.
@@ -705,7 +702,7 @@ namespace DevLocker.Audio
 						// If still playing, try fading it out.
 						if (playback.IsPlaying && !playback.IsPaused) {
 							var callbackState = playback;    // Closure capture for the callback.
-							playback.StopFadeCoroutine = StartCoroutine(playback.FadeVolumeCrt(InterruptionFadeDuration, playback.AudioSource.volume, fadeIn: false, () => {
+							playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
 								ReleaseAudioPlayback(callbackState);
 
 								// Last one released, destroy the player. Child sources will be destroyed automatically, but global pool sources will be returned.
@@ -907,9 +904,9 @@ namespace DevLocker.Audio
 
 		/// <summary>
 		/// Stop all active playbacks except the one provided.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public virtual void StopAllExcept(AudioPlayback keptPlayback, float fadeOutDuration = 0f)
+		public virtual void StopAllExcept(AudioPlayback keptPlayback, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			for (int i = m_ActivePlaybacks.Count - 1; i >= 0; i--) {
 				// Event handlers may have stopped other playbacks, shrinking the list.
@@ -918,31 +915,31 @@ namespace DevLocker.Audio
 
 				var playback = m_ActivePlaybacks[i];
 				if (playback != keptPlayback) {
-					StopInterruptedPlayback(playback, fadeOutDuration);
+					StopInterruptedPlayback(playback, fadeOut);
 				}
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks for all players except the one provided.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopAllPlayersExcept(AudioPlayback keptPlayback, float fadeOutDuration = 0f)
+		public static void StopAllPlayersExcept(AudioPlayback keptPlayback, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
 			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
 				if (i >= m_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllExcept(keptPlayback, fadeOutDuration);
+				m_ActivePlayers[i].StopAllExcept(keptPlayback, fadeOut);
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks that use conductor coming from given asset (or its aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public virtual void StopAllFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public virtual void StopAllFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			for (int i = m_ActivePlaybacks.Count - 1; i >= 0; i--) {
 				// Event handlers may have stopped other playbacks, shrinking the list.
@@ -951,31 +948,31 @@ namespace DevLocker.Audio
 
 				var playback = m_ActivePlaybacks[i];
 				if (excludePlayback != playback && playback.IsFromConductorAsset(conductorAsset)) {
-					StopInterruptedPlayback(playback, fadeOutDuration);
+					StopInterruptedPlayback(playback, fadeOut);
 				}
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks for all players that use conductor coming from given asset (or its aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopAllPlayersFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public static void StopAllPlayersFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
 			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
 				if (i >= m_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllFromConductorAsset(conductorAsset, excludePlayback, fadeOutDuration);
+				m_ActivePlayers[i].StopAllFromConductorAsset(conductorAsset, excludePlayback, fadeOut);
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks that associate with any of the given tags.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public virtual void StopAllWithAnyTag(AudioTag[] tags, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public virtual void StopAllWithAnyTag(AudioTag[] tags, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			if (tags.Length == 0)
 				return;
@@ -987,16 +984,16 @@ namespace DevLocker.Audio
 
 				var playback = m_ActivePlaybacks[i];
 				if (excludePlayback != playback && HasAnyTag(playback, tags)) {
-					StopInterruptedPlayback(playback, fadeOutDuration);
+					StopInterruptedPlayback(playback, fadeOut);
 				}
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks for all players that associate with any of the given tags.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopAllPlayersWithAnyTag(AudioTag[] tags, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public static void StopAllPlayersWithAnyTag(AudioTag[] tags, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			if (tags.Length == 0)
 				return;
@@ -1006,15 +1003,15 @@ namespace DevLocker.Audio
 				if (i >= m_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOutDuration);
+				m_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOut);
 			}
 		}
-		
+
 		/// <summary>
 		/// Stop all active playbacks that use a conductor coming from any of the given assets (or their aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public virtual void StopAllFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public virtual void StopAllFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			if (assets.Length == 0)
 				return;
@@ -1026,16 +1023,16 @@ namespace DevLocker.Audio
 
 				var playback = m_ActivePlaybacks[i];
 				if (excludePlayback != playback && playback.IsFromAnyConductorAsset(assets)) {
-					StopInterruptedPlayback(playback, fadeOutDuration);
+					StopInterruptedPlayback(playback, fadeOut);
 				}
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks for all players that use a conductor coming from any of the given assets (or their aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopAllPlayersFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public static void StopAllPlayersFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			if (assets.Length == 0)
 				return;
@@ -1045,24 +1042,24 @@ namespace DevLocker.Audio
 				if (i >= m_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllFromAnyConductorAsset(assets, excludePlayback, fadeOutDuration);
+				m_ActivePlayers[i].StopAllFromAnyConductorAsset(assets, excludePlayback, fadeOut);
 			}
 		}
 
 		/// <summary>
 		/// Stop all active playbacks that output to any of the given mixer groups or their child groups.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public virtual void StopAllWithAnyOutputMixer(IEnumerable<AudioMixerGroup> outputMixerParents, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public virtual void StopAllWithAnyOutputMixer(IEnumerable<AudioMixerGroup> outputMixerParents, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
-			StopAllWithOutputMixerGroupsImpl(AudioPlayerUtils.GetMixerGroupsWithChildren(outputMixerParents).ToArray(), excludePlayback, fadeOutDuration);
+			StopAllWithOutputMixerGroupsImpl(AudioPlayerUtils.GetMixerGroupsWithChildren(outputMixerParents).ToArray(), excludePlayback, fadeOut);
 		}
 
 		/// <summary>
 		/// Stop all active playbacks for all players that output to any of the given mixer groups or their child groups.
-		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopAllPlayersWithAnyOutputMixer(IEnumerable<AudioMixerGroup> outputMixerParents, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		public static void StopAllPlayersWithAnyOutputMixer(IEnumerable<AudioMixerGroup> outputMixerParents, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			// Collect the groups once for all players.
 			AudioMixerGroup[] groups = AudioPlayerUtils.GetMixerGroupsWithChildren(outputMixerParents).ToArray();
@@ -1074,11 +1071,11 @@ namespace DevLocker.Audio
 				if (i >= m_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllWithOutputMixerGroupsImpl(groups, excludePlayback, fadeOutDuration);
+				m_ActivePlayers[i].StopAllWithOutputMixerGroupsImpl(groups, excludePlayback, fadeOut);
 			}
 		}
 
-		protected virtual void StopAllWithOutputMixerGroupsImpl(AudioMixerGroup[] outputMixersWithChildren, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		protected virtual void StopAllWithOutputMixerGroupsImpl(AudioMixerGroup[] outputMixersWithChildren, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			for (int i = m_ActivePlaybacks.Count - 1; i >= 0; i--) {
 				// Event handlers may have stopped other playbacks, shrinking the list.
@@ -1087,7 +1084,7 @@ namespace DevLocker.Audio
 
 				var playback = m_ActivePlaybacks[i];
 				if (excludePlayback != playback && AudioPlayerUtils.IsRoutedToAnyGroup(playback.OutputMixer, outputMixersWithChildren)) {
-					StopInterruptedPlayback(playback, fadeOutDuration);
+					StopInterruptedPlayback(playback, fadeOut);
 				}
 			}
 		}
@@ -1109,11 +1106,11 @@ namespace DevLocker.Audio
 		/// <summary>
 		/// Fades out or instantly releases the playback, raising <see cref="PlaybackStopped"/> if not already raised.
 		/// </summary>
-		private void StopInterruptedPlayback(AudioPlayback playback, float fadeOutDuration)
+		private void StopInterruptedPlayback(AudioPlayback playback, AudioPlaybackSettings.FadeSettings fadeOut)
 		{
-			if (fadeOutDuration > 0f) {
+			if (fadeOut.IsUsed) {
 				// Handles the fade, event and release. Does nothing if already fading out.
-				Stop(playback, fadeOutDuration);
+				Stop(playback, fadeOut);
 				return;
 			}
 
@@ -1150,6 +1147,9 @@ namespace DevLocker.Audio
 			if (settings.Delay > 0f) {
 				yield return WaitUnpausedDelay(settings.Delay);
 			}
+
+			// Before the conductor plays, so the sound starts silent. Only once, not on every loop.
+			playback.StartFadeIn(settings.FadeIn);
 
 			AudioSource source = playback.AudioSource;
 
@@ -1309,7 +1309,6 @@ namespace DevLocker.Audio
 				source.resource = null;
 				source.outputAudioMixerGroup = null;
 				source.loop = false;
-				source.volume = m_Volume;
 				source.mute = m_Mute;
 				// Details will be set by the user template.
 
@@ -1322,6 +1321,7 @@ namespace DevLocker.Audio
 #endif
 
 				playback = new AudioPlayback(this, source, m_SourcesPoolMode, Time.unscaledTime);
+				playback.Volume = m_Volume;
 				m_ActivePlaybacks.Add(playback);
 
 				return playback;
@@ -1355,7 +1355,7 @@ namespace DevLocker.Audio
 			}
 
 			playback.AudioSource.playOnAwake = false;
-			playback.AudioSource.volume = m_Volume;
+			playback.Volume = m_Volume;
 			playback.AudioSource.mute = m_Mute;
 
 #if UNITY_EDITOR || UNITY_PS4 || UNITY_PS5
@@ -1385,6 +1385,7 @@ namespace DevLocker.Audio
 			playback.StopConductorCoroutine();
 			playback.StopPauseFadeCoroutine();
 			playback.StopStopFadeCoroutine();
+			playback.StopFadeInCoroutine();
 
 			switch (playback.SourcesPoolMode) {
 				case AudioSourcesPoolMode.PlayerObjectPool:

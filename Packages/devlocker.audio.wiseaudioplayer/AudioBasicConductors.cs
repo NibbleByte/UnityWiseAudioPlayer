@@ -318,7 +318,7 @@ namespace DevLocker.Audio.Playback
 				// Assume base method is instant - no yields. If we yield it, the code will resume the next frame.
 			}
 
-			float initialVolume = playback.AudioSource.volume;
+			float initialVolume = playback.Volume;
 			float initialPitch = playback.AudioSource.pitch;
 
 			while (playback.AudioSource && (playback.AudioSource.isPlaying || playback.IsPaused)) {
@@ -337,7 +337,7 @@ namespace DevLocker.Audio.Playback
 				float value = Curve.Evaluate(time);
 
 				switch (Target) {
-					case CurveTarget.Volume: playback.AudioSource.volume = Mathf.Clamp01(value) * initialVolume; break;
+					case CurveTarget.Volume: playback.Volume = Mathf.Clamp01(value) * initialVolume; break;
 					case CurveTarget.Pitch: playback.AudioSource.pitch = Mathf.Max(value, 0.01f) * initialPitch; break;
 					default: throw new NotSupportedException();
 				}
@@ -454,7 +454,7 @@ namespace DevLocker.Audio.Playback
 		{
 			AudioSource audioSource = playback.AudioSource;
 
-			audioSource.volume = Volume * playback.Player.Volume;
+			playback.Volume = Volume * playback.Player.Volume;
 			audioSource.resource = Looped;
 			audioSource.loop = true;
 
