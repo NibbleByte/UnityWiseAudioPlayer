@@ -76,6 +76,41 @@ namespace DevLocker.Audio.Playback
 			}
 		}
 	}
+	
+	[Serializable]
+	public class StopByAssetsInterrupter : AudioInterrupter
+	{
+		[Tooltip(AllPlayersTooltip)]
+		public bool AllPlayers;
+
+		[Min(0f)]
+		[Tooltip(FadeOutDurationTooltip)]
+		public float FadeOutDuration;
+		
+		[Tooltip("Stops sounds played by any of these assets (" + nameof(AudioPlayerAsset) + " or other).")]
+		public UnityEngine.Object[] Assets = Array.Empty<UnityEngine.Object>();
+
+		public override void Interrupt(AudioPlayback playback)
+		{
+			if (AllPlayers) {
+				AudioPlayer.StopAllPlayersFromAnyConductorAsset(Assets, playback, FadeOutDuration);
+			} else {
+				playback.Player.StopAllFromAnyConductorAsset(Assets, playback, FadeOutDuration);
+			}
+		}
+		
+		public override void OnValidate(UnityEngine.Object context)
+		{
+			base.OnValidate(context);
+
+			foreach(var asset in Assets) {
+				if (asset == null && !ReferenceEquals(asset, null)) {
+					Debug.LogWarning($"{context} has missing asset in its stop list.", context);
+					break;
+				}
+			}
+		}
+	}
 
 	[Serializable]
 	public class StopByTagsInterrupter : AudioInterrupter
@@ -105,7 +140,7 @@ namespace DevLocker.Audio.Playback
 
 			foreach(var tag in Tags) {
 				if (tag == null && !ReferenceEquals(tag, null)) {
-					Debug.LogWarning($"{nameof(StopByTagsInterrupter)} has missing tag.", context);
+					Debug.LogWarning($"{context} has missing tag.", context);
 					break;
 				}
 			}
@@ -143,7 +178,7 @@ namespace DevLocker.Audio.Playback
 
 			foreach (var outputMixer in OutputMixers) {
 				if (outputMixer == null && !ReferenceEquals(outputMixer, null)) {
-					Debug.LogWarning($"{nameof(StopByMixerInterrupter)} has missing output mixer.", context);
+					Debug.LogWarning($"{context} has missing output mixer.", context);
 					break;
 				}
 			}

@@ -939,7 +939,7 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
-		/// Stop all active playbacks that use conductor coming from given asset.
+		/// Stop all active playbacks that use conductor coming from given asset (or its aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
 		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
 		/// </summary>
 		public virtual void StopAllFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
@@ -950,14 +950,14 @@ namespace DevLocker.Audio
 					continue;
 
 				var playback = m_ActivePlaybacks[i];
-				if (playback.ConductorAsset == conductorAsset && excludePlayback != playback) {
+				if (excludePlayback != playback && playback.IsFromConductorAsset(conductorAsset)) {
 					StopInterruptedPlayback(playback, fadeOutDuration);
 				}
 			}
 		}
 
 		/// <summary>
-		/// Stop all active playbacks for all players that use conductor coming from given asset.
+		/// Stop all active playbacks for all players that use conductor coming from given asset (or its aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
 		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
 		/// </summary>
 		public static void StopAllPlayersFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
@@ -1007,6 +1007,45 @@ namespace DevLocker.Audio
 					continue;
 
 				m_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOutDuration);
+			}
+		}
+		
+		/// <summary>
+		/// Stop all active playbacks that use a conductor coming from any of the given assets (or their aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
+		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// </summary>
+		public virtual void StopAllFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		{
+			if (assets.Length == 0)
+				return;
+
+			for (int i = m_ActivePlaybacks.Count - 1; i >= 0; i--) {
+				// Event handlers may have stopped other playbacks, shrinking the list.
+				if (i >= m_ActivePlaybacks.Count)
+					continue;
+
+				var playback = m_ActivePlaybacks[i];
+				if (excludePlayback != playback && playback.IsFromAnyConductorAsset(assets)) {
+					StopInterruptedPlayback(playback, fadeOutDuration);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Stop all active playbacks for all players that use a conductor coming from any of the given assets (or their aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
+		/// If <paramref name="fadeOutDuration"/> is non-zero value, will fade the sounds first, then stop them.
+		/// </summary>
+		public static void StopAllPlayersFromAnyConductorAsset(UnityEngine.Object[] assets, AudioPlayback excludePlayback = null, float fadeOutDuration = 0f)
+		{
+			if (assets.Length == 0)
+				return;
+
+			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
+			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= m_ActivePlayers.Count)
+					continue;
+
+				m_ActivePlayers[i].StopAllFromAnyConductorAsset(assets, excludePlayback, fadeOutDuration);
 			}
 		}
 

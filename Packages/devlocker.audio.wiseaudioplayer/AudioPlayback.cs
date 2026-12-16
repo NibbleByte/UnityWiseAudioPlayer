@@ -187,11 +187,34 @@ namespace DevLocker.Audio
 	/// </summary>
 	public class AudioPlayback
 	{
+		/// <summary>
+		/// Implement on your own asset (the one you pass as conductor asset to <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConditionalConductor[], UnityEngine.Object)"/>)
+		/// when its sounds may actually play under a different <see cref="ConductorAsset"/>.
+		/// For example, a game asset that sometimes plays a shared <see cref="AudioPlayerAsset"/> instead of its own conductors.
+		///
+		/// Interrupters that stop by asset (<see cref="Playback.StopSameAssetInterrupter"/>, <see cref="Playback.StopByAssetsInterrupter"/>)
+		/// then treat the aliases as the same asset, so listing your asset also stops playbacks of its aliases.
+		/// Conductor state (<see cref="ConductorStateScope.PerAsset"/>) is not shared between aliases.
+		/// </summary>
+		public interface IConductorAssetAliases
+		{
+			/// <summary>
+			/// Other assets whose playbacks count as this asset's. Can be empty. Don't return this asset itself.
+			/// </summary>
+			IEnumerable<UnityEngine.Object> GetConductorAssetAliases();
+		}
+		
+		/// <summary>
+		/// The asset the conductor is coming from: the <see cref="AudioPlayerAsset"/>, or the asset passed to
+		/// <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConditionalConductor[], UnityEngine.Object)"/>. Null if none was given.
+		/// Used with interrupters. Custom assets can implement <see cref="IConductorAssetAliases"/>), if needed.
+		/// </summary>
+		public UnityEngine.Object ConductorAsset { get; internal set; }
+		
 		public readonly AudioPlayer.AudioSourcesPoolMode SourcesPoolMode;
 		public AudioPlayer Player { get; internal set; }
 		public AudioSource AudioSource { get; internal set; }
 		public AudioConductor Conductor { get; internal set; }
-		public UnityEngine.Object ConductorAsset { get; internal set; }	// Asset the conductor is coming from (optional).
 		public bool HasConductorFinished { get; internal set; }
 		public readonly float StartTimeUnscaled;
 
@@ -244,6 +267,41 @@ namespace DevLocker.Audio
 		}
 
 		#region Conductor State Helpers
+
+		/// <summary>
+		/// True if this playback's <see cref="ConductorAsset"/> is <paramref name="asset"/>,
+		/// or one of the aliases <paramref name="asset"/> declares via <see cref="IConductorAssetAliases"/>.
+		/// </summary>
+		public bool IsFromConductorAsset(UnityEngine.Object asset)
+		{
+			if (ConductorAsset == null || asset == null)
+				return false;
+
+			if (ConductorAsset == asset)
+				return true;
+
+			if (asset is IConductorAssetAliases aliases) {
+				foreach (UnityEngine.Object alias in aliases.GetConductorAssetAliases()) {
+					if (alias != null && alias == ConductorAsset)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// True if <see cref="IsFromConductorAsset"/> matches any of the <paramref name="assets"/>.
+		/// </summary>
+		public bool IsFromAnyConductorAsset(UnityEngine.Object[] assets)
+		{
+			foreach (UnityEngine.Object asset in assets) {
+				if (IsFromConductorAsset(asset))
+					return true;
+			}
+
+			return false;
+		}
 
 		/// <summary>
 		/// Object to use as context for logs - the <see cref="ConductorAsset"/> if available, else the <see cref="Player"/>.
