@@ -37,7 +37,7 @@ Make sure all your sounds are played through the `AudioPlayer` component or API 
 
 The `AudioPlayerAsset` serves as an audio proxy that lets you easily change what sounds should be played. Having sound definitions spread out across separate asset files makes collaborating much easier, and managing them is done through the well-known Unity Project window interface. Your programmers can link the asset in the right prefab, while your sound designer can tweak the asset itself without knowing exactly where it's played from.
 
-When the asset is played, its settings (repeat, interrupter, delay, output mixer, template and tags) override the ones on the `AudioPlayer`.
+When the asset is played, its settings (repeat, interrupter, delay, output mixer, template, priority, tags and limit group) override the ones on the `AudioPlayer`.
 
 The asset offers you a list of `Conductors`. Each conductor has conditions that check whether it should be played, and only the first one whose conditions all pass is used. Conductors decide what to play and how, once the player is triggered. The framework comes with conductors that cover most use cases, but if you need custom behaviour you can always extend them and make your own conductor type. Check the sample scene showcasing all conductor types. Here are the most notable conductor types:
 - `PlayCollectionAudioConductor` - plays a sound picked from a list. Can play them in sequential, shuffle, or random order.
@@ -58,11 +58,22 @@ When an asset is played, its "Interrupter" can stop other sounds that are alread
 - `StopSameAssetInterrupter` - stops other sounds started by the same asset, so it doesn't overlap with itself.
 - `StopByTagsInterrupter` - stops sounds whose asset has any of the listed tags.
 - `StopByMixerInterrupter` - stops sounds routed to any of the given output mixer groups or their child groups.
+- `LimitInstancesInterrupter` - limits how many instances can play at the same time by stopping the oldest ones, counting only sounds started by the same asset.
 - `MultipleInterrupters` - runs several interrupters in order.
 
 If you need custom behaviour, extend `AudioInterrupter` and make your own interrupter type.
 
+
 Tags are `AudioTag` assets (create them from "Create / Audio / Audio Tag") that you assign to an `AudioPlayerAsset` to group its sounds, e.g. "Music", "UI" or "Outdoor".
+
+### Limiting instances
+To limit how many instances of a single asset can play at the same time, use the `LimitInstancesInterrupter` (stops the oldest one) or add `LimitInstancesCondition` to the conductor's conditions (refuses the new one).
+
+To share one limit between many assets, create an `AudioLimitGroup` asset (from "Create / Audio / Audio Limit Group") and link it in the "Limit Group" setting of each one. For example, at most 6 explosion sounds at the same time, no matter which ones. The group decides how many sounds can play, and whether to count them per player or on all players together. It is checked right after the asset's interrupter.
+
+When the group is full, the sound with the lowest "Priority" is dropped, even if that is the new one. If several sounds share the lowest priority, "When Equal Priority" decides whether to drop the oldest or the newest of them (which may again be the new one).
+
+"Priority" goes from -128 to 128, where 0 is normal and higher is more important. It is also applied to the `AudioSource`, so Unity knows which sounds to mute first when it runs out of real voices. Note that the `AudioSource` priority scale is reversed (0 is the most important), but the conversion is done for you.
 
 ### Playing conductors from code
 You don't have to use an `AudioPlayerAsset` to play conductors. If you'd rather keep them in your own assets and pick which one to play yourself, call `AudioPlayer.PlayConductor()` with your own `AudioPlaybackSettings` - the same settings the `AudioPlayerAsset` has. Pass the asset holding the conductors as well, so their state and the `StopSameAssetInterrupter` interrupter work per asset.

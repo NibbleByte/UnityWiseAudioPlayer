@@ -144,8 +144,24 @@ namespace DevLocker.Audio
 		[Tooltip("AudioSource (prefab or scene object) whose settings are copied to the playing source. Overrides the player's template.\nYou can have audio filter components attached too, but the player must use " + nameof(AudioPlayer.AudioSourcesPoolMode.GlobalPool) + " as pool mode!")]
 		public AudioSource Template;
 
+		public const int MinPriority = -128;
+		public const int MaxPriority = 128;
+
+		[Range(MinPriority, MaxPriority)]
+		[Tooltip("How important this sound is, 0 is normal. When too many sounds are playing, the ones with the lowest priority are dropped first.\n\n" +
+			"Used by the Limit Group and by Unity when it runs out of real voices.")]
+		public int Priority;
+		
+		[Tooltip("Optional. Limits how many sounds can play at the same time, shared by all assets linking the same group.")]
+		public AudioLimitGroup LimitGroup;
+
 		[Tooltip("Tags for grouping this asset's sounds, e.g. to interrupt them by tag.")]
 		public AudioTag[] Tags;
+
+		/// <summary>
+		/// The <see cref="Priority"/> converted to the reversed scale of <see cref="AudioSource.priority"/>: from 255 (lowest) to 0 (highest), 128 is normal.
+		/// </summary>
+		public int GetAudioSourcePriority() => 128 - Mathf.Clamp(Priority, MinPriority, MaxPriority);
 
 		/// <summary>
 		/// The <see cref="OutputMixer"/> or the <see cref="Template"/>'s mixer if empty.
@@ -285,11 +301,27 @@ namespace DevLocker.Audio
 		public bool IsPaused => Player && Player.IsPaused;	// When AudioSource is paused, isPlaying returns false. No isPaused property, so we have to track this ourselves :(
 		public bool IsUsingConductors { get; internal set; }    // True when playing conductors (asset or standalone), false for a plain AudioResource.
 
+		/// <summary>
+		/// Fading out after being stopped. Will be released when the fade finishes.
+		/// </summary>
+		public bool IsStopping => StopFadeCoroutine != null;
+
+		/// <summary>
+		/// Nothing is sounding yet: waiting for the delay, the repeat interval or for the conditions of a repeating asset to pass.
+		/// </summary>
+		public bool IsWaitingToPlay => !HasConductorFinished && Conductor == null && AudioSource != null && !AudioSource.isPlaying;
+
 		public AudioPlaybackSettings.RepeatSettings Repeat { get; internal set; }
 		public AudioMixerGroup OutputMixer => AudioSource ? AudioSource.outputAudioMixerGroup : null;
 		public AudioSource Template { get; internal set; }
 
 		public AudioTag[] Tags { get; internal set; } = Array.Empty<AudioTag>();
+		public AudioLimitGroup LimitGroup { get; internal set; }
+
+		/// <summary>
+		/// See <see cref="AudioPlaybackSettings.Priority"/>. Always 0 for a plain AudioResource.
+		/// </summary>
+		public int Priority { get; internal set; }
 
 		/// <summary>
 		/// Volume set by the conductor (including the player's volume), before any fades.

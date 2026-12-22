@@ -1006,7 +1006,7 @@ namespace DevLocker.Audio
 				m_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOut);
 			}
 		}
-
+		
 		/// <summary>
 		/// Stop all active playbacks that use a conductor coming from any of the given assets (or their aliases, see <see cref="AudioPlayback.IConductorAssetAliases"/>).
 		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
@@ -1090,6 +1090,110 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
+		/// Count the other playing sounds of the given limit group, or coming from the same conductor asset if no group is given.
+		/// Those already fading out to stop are not counted.
+		/// </summary>
+		/// <param name="playback">Excluded from the count.</param>
+		/// <param name="limitGroup">Leave null to match by the playback's conductor asset.</param>
+		/// <param name="allPlayers">Count on all active players or only on the playback's player.</param>
+		/// <param name="includeWaiting">Count the ones that are not sounding yet, see <see cref="AudioPlayback.IsWaitingToPlay"/>.</param>
+		/// <param name="lowest">The one with the lowest priority. If equal, the one started first, or last if <paramref name="preferNewest"/> is set. Null if none.</param>
+		public static int CountOtherInstances(AudioPlayback playback, AudioLimitGroup limitGroup, bool allPlayers, bool includeWaiting, out AudioPlayback lowest, bool preferNewest = false)
+		{
+			lowest = null;
+
+			if (!allPlayers)
+				return playback.Player.CountOtherInstancesImpl(playback, limitGroup, includeWaiting, preferNewest, ref lowest);
+
+			int count = 0;
+			foreach (AudioPlayer player in m_ActivePlayers) {
+				count += player.CountOtherInstancesImpl(playback, limitGroup, includeWaiting, preferNewest, ref lowest);
+			}
+
+			return count;
+		}
+
+		private int CountOtherInstancesImpl(AudioPlayback playback, AudioLimitGroup limitGroup, bool includeWaiting, bool preferNewest, ref AudioPlayback lowest)
+		{
+			int count = 0;
+
+			foreach (AudioPlayback other in m_ActivePlaybacks) {
+				if (other == playback || !other.IsPlaying || other.IsStopping)
+					continue;
+
+				if (!includeWaiting && other.IsWaitingToPlay)
+					continue;
+
+				bool matches = limitGroup != null ? other.LimitGroup == limitGroup : other.IsFromConductorAsset(playback.ConductorAsset);
+				if (!matches)
+					continue;
+
+				count++;
+
+				if (lowest == null || IsDroppedBefore(other, lowest, preferNewest)) {
+					lowest = other;
+				}
+			}
+
+			return count;
+		}
+
+		private static bool IsDroppedBefore(AudioPlayback playback, AudioPlayback other, bool preferNewest)
+		{
+			if (playback.Priority != other.Priority)
+				return playback.Priority < other.Priority;
+
+			// Playbacks are checked in the order they were started, so on equal time (same frame) the later one is newer.
+			return preferNewest
+				? playback.StartTimeUnscaled >= other.StartTimeUnscaled
+				: playback.StartTimeUnscaled < other.StartTimeUnscaled;
+		}
+
+		/// <summary>
+		/// Stop the oldest sounds coming from the same conductor asset, so there are at most <paramref name="maxInstances"/> together with <paramref name="playback"/>.
+		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
+		/// </summary>
+		public static void StopOldestInstances(AudioPlayback playback, int maxInstances, bool allPlayers, AudioPlaybackSettings.FadeSettings fadeOut = default)
+		{
+			int count = CountOtherInstances(playback, null, allPlayers, includeWaiting: true, out AudioPlayback oldest);
+
+			// Leave one free slot for the new playback.
+			for (int excess = count - (maxInstances - 1); excess > 0 && oldest != null; excess--) {
+				oldest.Player.StopInterruptedPlayback(oldest, fadeOut);
+
+				// Stopped ones are not counted, so this finds the next oldest.
+				CountOtherInstances(playback, null, allPlayers, includeWaiting: true, out oldest);
+			}
+		}
+
+		/// <summary>
+		/// Make room for the playback in its limit group by stopping the sounds with the lowest priority.
+		/// Returns false if the playback itself should be dropped.
+		/// </summary>
+		private static bool TryEnterLimitGroup(AudioPlayback playback)
+		{
+			AudioLimitGroup group = playback.LimitGroup;
+			if (group == null)
+				return true;
+
+			bool dropNewest = group.WhenEqualPriority == AudioLimitGroup.EqualPriorityAction.DropNewest;
+			int count = CountOtherInstances(playback, group, group.AllPlayers, includeWaiting: true, out AudioPlayback lowest, preferNewest: dropNewest);
+
+			// Leave one free slot for the new playback.
+			for (int excess = count - (group.MaxInstances - 1); excess > 0 && lowest != null; excess--) {
+				if (lowest.Priority > playback.Priority || (dropNewest && lowest.Priority == playback.Priority))
+					return false;
+
+				lowest.Player.StopInterruptedPlayback(lowest, group.FadeOut);
+
+				// Stopped ones are not counted, so this finds the next lowest.
+				CountOtherInstances(playback, group, group.AllPlayers, includeWaiting: true, out lowest, preferNewest: dropNewest);
+			}
+
+			return true;
+		}
+
+		/// <summary>
 		/// Does the playback have any of the given tags. Missing (null) tags are ignored.
 		/// </summary>
 		protected static bool HasAnyTag(AudioPlayback playback, AudioTag[] tags)
@@ -1136,12 +1240,22 @@ namespace DevLocker.Audio
 			playback.AudioSource.loop = settings.Repeat.IsLoop;
 			playback.Repeat = settings.Repeat;
 			playback.Tags = settings.Tags;
+			playback.LimitGroup = settings.LimitGroup;
+			playback.Priority = settings.Priority;
 
 			playback.Template = settings.Template;
 			ApplyTemplate(playback, settings.Template);	// Skips copy if template is the same as last time.
+			playback.AudioSource.priority = settings.GetAudioSourcePriority();	// Always overrides the template.
 
 			if (settings.Interrupter != null) {
 				settings.Interrupter.Interrupt(playback);
+			}
+
+			// After the interrupter, as it may have freed a slot.
+			if (!TryEnterLimitGroup(playback)) {
+				playback.WasCancelled = true;
+				FinishConductorPlayback(playback);
+				yield break;
 			}
 
 			if (settings.Delay > 0f) {
@@ -1433,7 +1547,7 @@ namespace DevLocker.Audio
 		}
 
 		// Applies template if not already applied (cached).
-		// Properties other than pitch and volume won't be set if same template was applied, so don't change them or they will leak.
+		// Properties other than pitch, priority and volume won't be set if same template was applied, so don't change them or they will leak.
 		private void ApplyTemplate(AudioPlayback playback, AudioSource template)
 		{
 			var destination = playback.AudioSource;
@@ -1536,6 +1650,7 @@ namespace DevLocker.Audio
 			}
 
 			playback.AudioSource.pitch = template ? template.pitch : 1f;
+			playback.AudioSource.priority = template ? template.priority : 128;
 
 			#region Helper functions
 

@@ -143,6 +143,37 @@ namespace DevLocker.Audio.Playback
 		}
 	}
 
+	/// <summary>
+	/// Limits how many instances of the same asset can play at the same time by stopping the oldest ones to make room for the new one.
+	/// To refuse the new one instead, use <see cref="LimitInstancesCondition"/>.
+	/// To share a limit between different assets, use <see cref="AudioLimitGroup"/>.
+	/// </summary>
+	[Serializable]
+	public class LimitInstancesInterrupter : AudioInterrupter
+	{
+		[Min(1)]
+		[Tooltip("How many instances of this asset can play at the same time, including the one starting now. The oldest ones over the limit are stopped.\n\n" +
+			"Other ways to limit instances:\n" +
+			" > \"Limit Instances\" condition - counts only the same asset, doesn't play the new one.\n" +
+			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
+		public int MaxInstances = 1;
+
+		[Tooltip("Count and stop instances on all active players. If off, only on the player starting this sound.")]
+		public bool AllPlayers;
+
+		[Tooltip(FadeOutTooltip)]
+		public AudioPlaybackSettings.FadeSettings FadeOut = new AudioPlaybackSettings.FadeSettings(0.03f);	// Short, just to avoid clicks.
+
+		public override void Interrupt(AudioPlayback playback)
+		{
+			if (playback.ConductorAsset != null) {
+				AudioPlayer.StopOldestInstances(playback, MaxInstances, AllPlayers, FadeOut);
+			} else {
+				Debug.LogWarning($"Trying to limit audio instances, but no valid conductor asset was used.", playback.Player);
+			}
+		}
+	}
+
 	[Serializable]
 	public class StopByMixerInterrupter : AudioInterrupter
 	{

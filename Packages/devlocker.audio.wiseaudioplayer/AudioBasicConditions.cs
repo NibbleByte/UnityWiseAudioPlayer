@@ -27,6 +27,41 @@ namespace DevLocker.Audio.Playback
 
 	#endregion
 
+	#region Playing Predicates
+
+	/// <summary>
+	/// Limits how many instances of the same asset can play at the same time by refusing the new one.
+	/// To stop the oldest one instead, use <see cref="LimitInstancesInterrupter"/>.
+	/// To share a limit between different assets, use <see cref="AudioLimitGroup"/>.
+	/// </summary>
+	[Serializable]
+	public class LimitInstancesCondition : AudioCondition
+	{
+		[Min(1)]
+		[Tooltip("How many instances of this asset can play at the same time. If that many are already playing, the new one is not allowed.\n\n" +
+			"Repeating sounds are not refused, they wait for a free slot instead.\n\n" +
+			"Other ways to limit instances:\n" +
+			" > \"Limit Instances\" interrupter - counts only the same asset, stops the oldest one.\n" +
+			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
+		public int MaxInstances = 1;
+
+		[Tooltip("Count instances on all active players. If off, only on the player starting this sound.")]
+		public bool AllPlayers;
+
+		public override bool IsAllowed(object context, AudioPlayback playback)
+		{
+			if (playback.ConductorAsset == null) {
+				Debug.LogWarning($"Trying to limit audio instances, but no valid conductor asset was used.", playback.Player);
+				return true;
+			}
+
+			// Skip the waiting ones, or repeating sounds waiting for a free slot would block each other forever.
+			return AudioPlayer.CountOtherInstances(playback, null, AllPlayers, includeWaiting: false, out _) < MaxInstances;
+		}
+	}
+
+	#endregion
+
 	#region Comparing Predicades
 
 	public enum ComparisonType
