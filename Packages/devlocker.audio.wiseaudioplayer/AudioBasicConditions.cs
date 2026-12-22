@@ -45,8 +45,11 @@ namespace DevLocker.Audio.Playback
 			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
 		public int MaxInstances = 1;
 
-		[Tooltip("Count instances on all active players. If off, only on the player starting this sound.")]
-		public bool AllPlayers;
+		[Tooltip("Where to count the instances:\n" +
+			" > Per Player Object - only on the player starting this sound, so each player has its own limit.\n" +
+			" > Global - on all active players together.")]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		public override bool IsAllowed(object context, AudioPlayback playback)
 		{
@@ -56,7 +59,7 @@ namespace DevLocker.Audio.Playback
 			}
 
 			// Skip the waiting ones, or repeating sounds waiting for a free slot would block each other forever.
-			return AudioPlayer.CountOtherInstances(playback, null, AllPlayers, includeWaiting: false, out _) < MaxInstances;
+			return AudioPlayer.CountOtherInstances(playback, null, Scope, includeWaiting: false, out _) < MaxInstances;
 		}
 	}
 

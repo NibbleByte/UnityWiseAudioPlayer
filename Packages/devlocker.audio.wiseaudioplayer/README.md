@@ -61,6 +61,8 @@ When an asset is played, its "Interrupter" can stop other sounds that are alread
 - `LimitInstancesInterrupter` - limits how many instances can play at the same time by stopping the oldest ones, counting only sounds started by the same asset.
 - `MultipleInterrupters` - runs several interrupters in order.
 
+Their "Scope" setting decides where to look for sounds to stop: "Per Player Object" (only on the player starting the sound) or "Global" (on all active players).
+
 If you need custom behaviour, extend `AudioInterrupter` and make your own interrupter type.
 
 
@@ -69,7 +71,7 @@ Tags are `AudioTag` assets (create them from "Create / Audio / Audio Tag") that 
 ### Limiting instances
 To limit how many instances of a single asset can play at the same time, use the `LimitInstancesInterrupter` (stops the oldest one) or add `LimitInstancesCondition` to the conductor's conditions (refuses the new one).
 
-To share one limit between many assets, create an `AudioLimitGroup` asset (from "Create / Audio / Audio Limit Group") and link it in the "Limit Group" setting of each one. For example, at most 6 explosion sounds at the same time, no matter which ones. The group decides how many sounds can play, and whether to count them per player or on all players together. It is checked right after the asset's interrupter.
+To share one limit between many assets, create an `AudioLimitGroup` asset (from "Create / Audio / Audio Limit Group") and link it in the "Limit Group" setting of each one. For example, at most 6 explosion sounds at the same time, no matter which ones. The group decides how many sounds can play, and its "Scope" whether to count them per player object or globally, on all active players together. It is checked right after the asset's interrupter.
 
 When the group is full, the sound with the lowest "Priority" is dropped, even if that is the new one. If several sounds share the lowest priority, "When Equal Priority" decides whether to drop the oldest or the newest of them (which may again be the new one).
 

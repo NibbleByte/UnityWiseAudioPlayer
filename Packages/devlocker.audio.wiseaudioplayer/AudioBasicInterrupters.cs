@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Audio;
+using UnityEngine.Serialization;
 
 namespace DevLocker.Audio.Playback
 {
@@ -36,15 +37,16 @@ namespace DevLocker.Audio.Playback
 	[Serializable]
 	public class StopAllInterrupter : AudioInterrupter
 	{
-		[Tooltip(AllPlayersTooltip)]
-		public bool AllPlayers;
+		[Tooltip(ScopeTooltip)]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut;
 
 		public override void Interrupt(AudioPlayback playback)
 		{
-			if (AllPlayers) {
+			if (Scope == AudioPlayerScope.Global) {
 				AudioPlayer.StopAllPlayersExcept(playback, FadeOut);
 			} else {
 				playback.Player.StopAllExcept(playback, FadeOut);
@@ -55,8 +57,9 @@ namespace DevLocker.Audio.Playback
 	[Serializable]
 	public class StopSameAssetInterrupter : AudioInterrupter
 	{
-		[Tooltip(AllPlayersTooltip)]
-		public bool AllPlayers;
+		[Tooltip(ScopeTooltip)]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut;
@@ -64,7 +67,7 @@ namespace DevLocker.Audio.Playback
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (playback.ConductorAsset != null) {
-				if (AllPlayers) {
+				if (Scope == AudioPlayerScope.Global) {
 					AudioPlayer.StopAllPlayersFromConductorAsset(playback.ConductorAsset, playback, FadeOut);
 				} else {
 					playback.Player.StopAllFromConductorAsset(playback.ConductorAsset, playback, FadeOut);
@@ -78,8 +81,9 @@ namespace DevLocker.Audio.Playback
 	[Serializable]
 	public class StopByAssetsInterrupter : AudioInterrupter
 	{
-		[Tooltip(AllPlayersTooltip)]
-		public bool AllPlayers;
+		[Tooltip(ScopeTooltip)]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut;
@@ -89,7 +93,7 @@ namespace DevLocker.Audio.Playback
 
 		public override void Interrupt(AudioPlayback playback)
 		{
-			if (AllPlayers) {
+			if (Scope == AudioPlayerScope.Global) {
 				AudioPlayer.StopAllPlayersFromAnyConductorAsset(Assets, playback, FadeOut);
 			} else {
 				playback.Player.StopAllFromAnyConductorAsset(Assets, playback, FadeOut);
@@ -112,8 +116,9 @@ namespace DevLocker.Audio.Playback
 	[Serializable]
 	public class StopByTagsInterrupter : AudioInterrupter
 	{
-		[Tooltip(AllPlayersTooltip)]
-		public bool AllPlayers;
+		[Tooltip(ScopeTooltip)]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut;
@@ -123,7 +128,7 @@ namespace DevLocker.Audio.Playback
 
 		public override void Interrupt(AudioPlayback playback)
 		{
-			if (AllPlayers) {
+			if (Scope == AudioPlayerScope.Global) {
 				AudioPlayer.StopAllPlayersWithAnyTag(Tags, playback, FadeOut);
 			} else {
 				playback.Player.StopAllWithAnyTag(Tags, playback, FadeOut);
@@ -158,8 +163,11 @@ namespace DevLocker.Audio.Playback
 			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
 		public int MaxInstances = 1;
 
-		[Tooltip("Count and stop instances on all active players. If off, only on the player starting this sound.")]
-		public bool AllPlayers;
+		[Tooltip("Where to count and stop the instances:\n" +
+			" > Per Player Object - only on the player starting this sound, so each player has its own limit.\n" +
+			" > Global - on all active players together.")]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut = new AudioPlaybackSettings.FadeSettings(0.03f);	// Short, just to avoid clicks.
@@ -167,7 +175,7 @@ namespace DevLocker.Audio.Playback
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (playback.ConductorAsset != null) {
-				AudioPlayer.StopOldestInstances(playback, MaxInstances, AllPlayers, FadeOut);
+				AudioPlayer.StopOldestInstances(playback, MaxInstances, Scope, FadeOut);
 			} else {
 				Debug.LogWarning($"Trying to limit audio instances, but no valid conductor asset was used.", playback.Player);
 			}
@@ -177,8 +185,9 @@ namespace DevLocker.Audio.Playback
 	[Serializable]
 	public class StopByMixerInterrupter : AudioInterrupter
 	{
-		[Tooltip(AllPlayersTooltip)]
-		public bool AllPlayers;
+		[Tooltip(ScopeTooltip)]
+		[FormerlySerializedAs("AllPlayers")]
+		public AudioPlayerScope Scope;
 
 		[Tooltip(FadeOutTooltip)]
 		public AudioPlaybackSettings.FadeSettings FadeOut;
@@ -188,7 +197,7 @@ namespace DevLocker.Audio.Playback
 
 		public override void Interrupt(AudioPlayback playback)
 		{
-			if (AllPlayers) {
+			if (Scope == AudioPlayerScope.Global) {
 				AudioPlayer.StopAllPlayersWithAnyOutputMixer(OutputMixers, playback, FadeOut);
 			} else {
 				playback.Player.StopAllWithAnyOutputMixer(OutputMixers, playback, FadeOut);

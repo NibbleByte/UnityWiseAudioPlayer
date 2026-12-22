@@ -505,6 +505,14 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
+		/// Stop all currently playing sounds with a linear fade out.
+		/// </summary>
+		public void Stop(float fadeOut)
+		{
+			Stop(new AudioPlaybackSettings.FadeSettings(fadeOut));
+		}
+
+		/// <summary>
 		/// Stop all currently playing sounds. If <paramref name="fadeOut"/> is used, will fade the sound first, then stop it.
 		/// </summary>
 		public virtual void Stop(AudioPlaybackSettings.FadeSettings fadeOut)
@@ -1095,14 +1103,14 @@ namespace DevLocker.Audio
 		/// </summary>
 		/// <param name="playback">Excluded from the count.</param>
 		/// <param name="limitGroup">Leave null to match by the playback's conductor asset.</param>
-		/// <param name="allPlayers">Count on all active players or only on the playback's player.</param>
+		/// <param name="scope">Count on all active players or only on the playback's player.</param>
 		/// <param name="includeWaiting">Count the ones that are not sounding yet, see <see cref="AudioPlayback.IsWaitingToPlay"/>.</param>
 		/// <param name="lowest">The one with the lowest priority. If equal, the one started first, or last if <paramref name="preferNewest"/> is set. Null if none.</param>
-		public static int CountOtherInstances(AudioPlayback playback, AudioLimitGroup limitGroup, bool allPlayers, bool includeWaiting, out AudioPlayback lowest, bool preferNewest = false)
+		public static int CountOtherInstances(AudioPlayback playback, AudioLimitGroup limitGroup, AudioPlayerScope scope, bool includeWaiting, out AudioPlayback lowest, bool preferNewest = false)
 		{
 			lowest = null;
 
-			if (!allPlayers)
+			if (scope == AudioPlayerScope.PerPlayerObject)
 				return playback.Player.CountOtherInstancesImpl(playback, limitGroup, includeWaiting, preferNewest, ref lowest);
 
 			int count = 0;
@@ -1153,16 +1161,16 @@ namespace DevLocker.Audio
 		/// Stop the oldest sounds coming from the same conductor asset, so there are at most <paramref name="maxInstances"/> together with <paramref name="playback"/>.
 		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
 		/// </summary>
-		public static void StopOldestInstances(AudioPlayback playback, int maxInstances, bool allPlayers, AudioPlaybackSettings.FadeSettings fadeOut = default)
+		public static void StopOldestInstances(AudioPlayback playback, int maxInstances, AudioPlayerScope scope, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
-			int count = CountOtherInstances(playback, null, allPlayers, includeWaiting: true, out AudioPlayback oldest);
+			int count = CountOtherInstances(playback, null, scope, includeWaiting: true, out AudioPlayback oldest);
 
 			// Leave one free slot for the new playback.
 			for (int excess = count - (maxInstances - 1); excess > 0 && oldest != null; excess--) {
 				oldest.Player.StopInterruptedPlayback(oldest, fadeOut);
 
 				// Stopped ones are not counted, so this finds the next oldest.
-				CountOtherInstances(playback, null, allPlayers, includeWaiting: true, out oldest);
+				CountOtherInstances(playback, null, scope, includeWaiting: true, out oldest);
 			}
 		}
 
@@ -1177,7 +1185,7 @@ namespace DevLocker.Audio
 				return true;
 
 			bool dropNewest = group.WhenEqualPriority == AudioLimitGroup.EqualPriorityAction.DropNewest;
-			int count = CountOtherInstances(playback, group, group.AllPlayers, includeWaiting: true, out AudioPlayback lowest, preferNewest: dropNewest);
+			int count = CountOtherInstances(playback, group, group.Scope, includeWaiting: true, out AudioPlayback lowest, preferNewest: dropNewest);
 
 			// Leave one free slot for the new playback.
 			for (int excess = count - (group.MaxInstances - 1); excess > 0 && lowest != null; excess--) {
@@ -1187,7 +1195,7 @@ namespace DevLocker.Audio
 				lowest.Player.StopInterruptedPlayback(lowest, group.FadeOut);
 
 				// Stopped ones are not counted, so this finds the next lowest.
-				CountOtherInstances(playback, group, group.AllPlayers, includeWaiting: true, out lowest, preferNewest: dropNewest);
+				CountOtherInstances(playback, group, group.Scope, includeWaiting: true, out lowest, preferNewest: dropNewest);
 			}
 
 			return true;

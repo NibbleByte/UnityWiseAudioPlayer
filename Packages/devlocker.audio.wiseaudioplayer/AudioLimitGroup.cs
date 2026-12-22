@@ -26,8 +26,10 @@ namespace DevLocker.Audio
 			" > \"Limit Instances\" condition - counts only the same asset, doesn't play the new one.")]
 		public int MaxInstances = 1;
 
-		[Tooltip("Count the sounds on all active players together. If off, each player has its own limit.")]
-		public bool AllPlayers = true;
+		[Tooltip("Where to count the sounds:\n" +
+			" > Per Player Object - only on the player starting the sound, so each player has its own limit.\n" +
+			" > Global - on all active players together.")]
+		public AudioPlayerScope Scope = AudioPlayerScope.Global;
 
 		[Tooltip("When the limit is reached, the sound with the lowest priority is dropped, which may be the new one. " +
 			"If several share the lowest priority, this decides which of them to drop:\n\n" +

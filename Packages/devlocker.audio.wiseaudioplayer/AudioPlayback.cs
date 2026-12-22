@@ -18,6 +18,22 @@ namespace DevLocker.Audio
 	}
 
 	/// <summary>
+	/// Which players are affected, for example when stopping or limiting sounds.
+	/// </summary>
+	public enum AudioPlayerScope
+	{
+		/// <summary>
+		/// Only the <see cref="AudioPlayer"/> starting the sound.
+		/// </summary>
+		PerPlayerObject = 0,
+
+		/// <summary>
+		/// All active players.
+		/// </summary>
+		Global = 1,
+	}
+
+	/// <summary>
 	/// Shape of a volume fade.
 	/// See <see cref="AudioVolumeUtils.EvaluateFadeCurve"/>.
 	/// </summary>
@@ -252,9 +268,11 @@ namespace DevLocker.Audio
 		protected const string FadeOutTooltip = "Seconds to fade out the interrupted sounds, and the shape of the fade. 0 stops them instantly.";
 
 		/// <summary>
-		/// Tooltip for the all players field implementations may have.
+		/// Tooltip for the <see cref="AudioPlayerScope"/> field implementations may have.
 		/// </summary>
-		protected const string AllPlayersTooltip = "Stop matching sounds on all active players. If off, only on the player starting this sound.";
+		protected const string ScopeTooltip = "Where to stop the matching sounds:\n" +
+			" > Per Player Object - only on the player starting this sound.\n" +
+			" > Global - on all active players.";
 
 		public abstract void Interrupt(AudioPlayback playback);
 
