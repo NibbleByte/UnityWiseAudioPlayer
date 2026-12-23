@@ -350,7 +350,7 @@ namespace DevLocker.Audio.Utils.Editor
 						conductorProperty.FindPropertyRelative("Resource") ??	// In case of direct Unity AudioResource reference.
 						conductorProperty.FindPropertyRelative("Asset");		// In any case?
 					
-					if (audioClipProperty.objectReferenceValue == null)
+					if (audioClipProperty == null)
 						return;
 
 					if (audioClipProperty.isArray) {
