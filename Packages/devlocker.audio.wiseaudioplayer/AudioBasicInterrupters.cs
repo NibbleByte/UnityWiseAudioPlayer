@@ -149,7 +149,8 @@ namespace DevLocker.Audio.Playback
 	}
 
 	/// <summary>
-	/// Limits how many instances of the same asset can play at the same time by stopping the oldest ones to make room for the new one.
+	/// Limits how many instances of the same asset can play at the same time by dropping the oldest ones to make room for the new one.
+	/// Dropped sounds are stopped. Repeating ones are muted instead and fade back in when there is room for them again.
 	/// To refuse the new one instead, use <see cref="LimitInstancesCondition"/>.
 	/// To share a limit between different assets, use <see cref="AudioLimitGroup"/>.
 	/// </summary>
@@ -158,24 +159,31 @@ namespace DevLocker.Audio.Playback
 	{
 		[Min(1)]
 		[Tooltip("How many instances of this asset can play at the same time, including the one starting now. The oldest ones over the limit are stopped.\n\n" +
+			"Repeating sounds are muted instead of stopped and fade back in when there is room for them again.\n\n" +
 			"Other ways to limit instances:\n" +
 			" > \"Limit Instances\" condition - counts only the same asset, doesn't play the new one.\n" +
 			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
 		public int MaxInstances = 1;
 
-		[Tooltip("Where to count and stop the instances:\n" +
+		[Tooltip("Where to count the instances:\n" +
 			" > Per Player Object - only on the player starting this sound, so each player has its own limit.\n" +
 			" > Global - on all active players together.")]
 		[FormerlySerializedAs("AllPlayers")]
 		public AudioPlayerScope Scope;
 
-		[Tooltip(FadeOutTooltip)]
+		[Tooltip("Seconds to fade out the sounds over the limit, and the shape of the fade. 0 is instant.\n\n" +
+			"Repeating sounds use it both when they get muted and when they come back.")]
 		public AudioPlaybackSettings.FadeSettings FadeOut = new AudioPlaybackSettings.FadeSettings(0.03f);	// Short, just to avoid clicks.
 
 		public override void Interrupt(AudioPlayback playback)
 		{
 			if (playback.ConductorAsset != null) {
-				AudioPlayer.StopOldestInstances(playback, MaxInstances, Scope, FadeOut);
+				if (playback.AssetLimit != null && playback.AssetLimit != this) {
+					Debug.LogWarning($"More than one {nameof(LimitInstancesInterrupter)} used for \"{playback.DebugContext}\". Only the last one will work.", playback.DebugContext);
+				}
+
+				// Only sets the limit, as it has to be checked again when other sounds stop. It is applied right after the interrupters.
+				playback.AssetLimit = this;
 			} else {
 				Debug.LogWarning($"Trying to limit audio instances, but no valid conductor asset was used.", playback.Player);
 			}

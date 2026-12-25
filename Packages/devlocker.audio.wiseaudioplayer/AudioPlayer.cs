@@ -73,6 +73,13 @@ namespace DevLocker.Audio
 		public static event PlaybackEventHandler PlaybackStopped;
 
 		/// <summary>
+		/// A repeating sound was muted because it went over its limit, or can be heard again.
+		/// Not raised if the sound was already muted when it started. See <see cref="AudioPlayback.IsMutedByLimit"/>.
+		/// </summary>
+		public static event PlaybackEventHandler PlaybackMutedByLimit;
+		public static event PlaybackEventHandler PlaybackUnmutedByLimit;
+
+		/// <summary>
 		/// One player can manage many audio sources as it would create new a one every time a new sound is played while the old source is still playing.
 		///
 		/// Where should AudioSource components be created? If selected location is this object or a child one the sound would stop immediately on destroying the player.
@@ -431,8 +438,24 @@ namespace DevLocker.Audio
 			return PlayConductorImpl(settings, conductors, conductorAsset);
 		}
 
+		/// <summary>
+		/// A disabled player doesn't update, so it would never release the sound.
+		/// </summary>
+		private bool CanPlay()
+		{
+			// Not isActiveAndEnabled, as it is still false if played by another Awake() before our OnEnable().
+			if (enabled && gameObject.activeInHierarchy)
+				return true;
+
+			Debug.LogWarning($"[Audio] Can't play on \"{name}\", because the player is disabled or inactive.", this);
+			return false;
+		}
+
 		protected virtual AudioPlayback PlayImpl(AudioReferenceProperty audioReference, float delay)
 		{
+			if (!CanPlay())
+				return null;
+
 			if (IsPaused) {
 				UnPause();
 			}
@@ -469,6 +492,9 @@ namespace DevLocker.Audio
 
 		protected virtual AudioPlayback PlayConductorImpl(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset)
 		{
+			if (!CanPlay())
+				return null;
+
 			if (IsPaused) {
 				UnPause();
 			}
@@ -529,6 +555,7 @@ namespace DevLocker.Audio
 						// If fading to stop replaces fading to pause.
 						playback.StopPauseFadeCoroutine();
 						playback.StopFadeInCoroutine();
+						playback.StopLimitFadeCoroutine();
 
 						// If still playing, try fading it out.
 						if (playback.IsPlaying) {
@@ -541,6 +568,7 @@ namespace DevLocker.Audio
 						}
 						// Else - it wasn't playing and it will be released up on update.
 
+						AudioLimiter.Leave(playback);
 					}
 				}
 
@@ -579,6 +607,7 @@ namespace DevLocker.Audio
 					// If fading to stop replaces fading to pause.
 					playback.StopPauseFadeCoroutine();
 					playback.StopFadeInCoroutine();
+					playback.StopLimitFadeCoroutine();
 
 					// If still playing, try fading it out.
 					if (playback.IsPlaying) {
@@ -591,6 +620,7 @@ namespace DevLocker.Audio
 					}
 					// Else - it wasn't playing and it will be released up on update.
 
+					AudioLimiter.Leave(playback);
 				}
 
 			} else {
@@ -693,7 +723,8 @@ namespace DevLocker.Audio
 
 				bool anyFades = false;
 
-				foreach (var playback in m_ActivePlaybacks) {
+				// Copy, as freeing a slot in a limit may stop another sound.
+				foreach (var playback in m_ActivePlaybacks.ToList()) {
 
 					if (playback.IsPlaying) {
 						playback.StopConductorCoroutine();
@@ -702,6 +733,7 @@ namespace DevLocker.Audio
 						// If fading to stop replaces fading to pause.
 						playback.StopPauseFadeCoroutine();
 						playback.StopFadeInCoroutine();
+						playback.StopLimitFadeCoroutine();
 
 						bool wasStopping = playback.StopFadeCoroutine != null;
 						// Overrides any Stop() fading out.
@@ -726,6 +758,7 @@ namespace DevLocker.Audio
 
 						}
 
+						AudioLimiter.Leave(playback);
 					}
 				}
 
@@ -1098,107 +1131,38 @@ namespace DevLocker.Audio
 		}
 
 		/// <summary>
-		/// Count the other playing sounds of the given limit group, or coming from the same conductor asset if no group is given.
-		/// Those already fading out to stop are not counted.
+		/// Count the other sounds coming from the same conductor asset.
+		/// Those already fading out to stop or not sounding yet (see <see cref="AudioPlayback.IsWaitingToPlay"/>) are not counted.
 		/// </summary>
 		/// <param name="playback">Excluded from the count.</param>
-		/// <param name="limitGroup">Leave null to match by the playback's conductor asset.</param>
 		/// <param name="scope">Count on all active players or only on the playback's player.</param>
-		/// <param name="includeWaiting">Count the ones that are not sounding yet, see <see cref="AudioPlayback.IsWaitingToPlay"/>.</param>
-		/// <param name="lowest">The one with the lowest priority. If equal, the one started first, or last if <paramref name="preferNewest"/> is set. Null if none.</param>
-		public static int CountOtherInstances(AudioPlayback playback, AudioLimitGroup limitGroup, AudioPlayerScope scope, bool includeWaiting, out AudioPlayback lowest, bool preferNewest = false)
+		public static int CountOtherInstances(AudioPlayback playback, AudioPlayerScope scope)
 		{
-			lowest = null;
-
 			if (scope == AudioPlayerScope.PerPlayerObject)
-				return playback.Player.CountOtherInstancesImpl(playback, limitGroup, includeWaiting, preferNewest, ref lowest);
+				return playback.Player.CountOtherInstancesImpl(playback);
 
 			int count = 0;
 			foreach (AudioPlayer player in m_ActivePlayers) {
-				count += player.CountOtherInstancesImpl(playback, limitGroup, includeWaiting, preferNewest, ref lowest);
+				count += player.CountOtherInstancesImpl(playback);
 			}
 
 			return count;
 		}
 
-		private int CountOtherInstancesImpl(AudioPlayback playback, AudioLimitGroup limitGroup, bool includeWaiting, bool preferNewest, ref AudioPlayback lowest)
+		private int CountOtherInstancesImpl(AudioPlayback playback)
 		{
 			int count = 0;
 
 			foreach (AudioPlayback other in m_ActivePlaybacks) {
-				if (other == playback || !other.IsPlaying || other.IsStopping)
+				if (other == playback || !other.IsPlaying || other.IsStopping || other.IsWaitingToPlay)
 					continue;
 
-				if (!includeWaiting && other.IsWaitingToPlay)
-					continue;
-
-				bool matches = limitGroup != null ? other.LimitGroup == limitGroup : other.IsFromConductorAsset(playback.ConductorAsset);
-				if (!matches)
-					continue;
-
-				count++;
-
-				if (lowest == null || IsDroppedBefore(other, lowest, preferNewest)) {
-					lowest = other;
+				if (other.IsFromConductorAsset(playback.ConductorAsset)) {
+					count++;
 				}
 			}
 
 			return count;
-		}
-
-		private static bool IsDroppedBefore(AudioPlayback playback, AudioPlayback other, bool preferNewest)
-		{
-			if (playback.Priority != other.Priority)
-				return playback.Priority < other.Priority;
-
-			// Playbacks are checked in the order they were started, so on equal time (same frame) the later one is newer.
-			return preferNewest
-				? playback.StartTimeUnscaled >= other.StartTimeUnscaled
-				: playback.StartTimeUnscaled < other.StartTimeUnscaled;
-		}
-
-		/// <summary>
-		/// Stop the oldest sounds coming from the same conductor asset, so there are at most <paramref name="maxInstances"/> together with <paramref name="playback"/>.
-		/// If <paramref name="fadeOut"/> is used, will fade the sounds first, then stop them.
-		/// </summary>
-		public static void StopOldestInstances(AudioPlayback playback, int maxInstances, AudioPlayerScope scope, AudioPlaybackSettings.FadeSettings fadeOut = default)
-		{
-			int count = CountOtherInstances(playback, null, scope, includeWaiting: true, out AudioPlayback oldest);
-
-			// Leave one free slot for the new playback.
-			for (int excess = count - (maxInstances - 1); excess > 0 && oldest != null; excess--) {
-				oldest.Player.StopInterruptedPlayback(oldest, fadeOut);
-
-				// Stopped ones are not counted, so this finds the next oldest.
-				CountOtherInstances(playback, null, scope, includeWaiting: true, out oldest);
-			}
-		}
-
-		/// <summary>
-		/// Make room for the playback in its limit group by stopping the sounds with the lowest priority.
-		/// Returns false if the playback itself should be dropped.
-		/// </summary>
-		private static bool TryEnterLimitGroup(AudioPlayback playback)
-		{
-			AudioLimitGroup group = playback.LimitGroup;
-			if (group == null)
-				return true;
-
-			bool dropNewest = group.WhenEqualPriority == AudioLimitGroup.EqualPriorityAction.DropNewest;
-			int count = CountOtherInstances(playback, group, group.Scope, includeWaiting: true, out AudioPlayback lowest, preferNewest: dropNewest);
-
-			// Leave one free slot for the new playback.
-			for (int excess = count - (group.MaxInstances - 1); excess > 0 && lowest != null; excess--) {
-				if (lowest.Priority > playback.Priority || (dropNewest && lowest.Priority == playback.Priority))
-					return false;
-
-				lowest.Player.StopInterruptedPlayback(lowest, group.FadeOut);
-
-				// Stopped ones are not counted, so this finds the next lowest.
-				CountOtherInstances(playback, group, group.Scope, includeWaiting: true, out lowest, preferNewest: dropNewest);
-			}
-
-			return true;
 		}
 
 		/// <summary>
@@ -1218,7 +1182,7 @@ namespace DevLocker.Audio
 		/// <summary>
 		/// Fades out or instantly releases the playback, raising <see cref="PlaybackStopped"/> if not already raised.
 		/// </summary>
-		private void StopInterruptedPlayback(AudioPlayback playback, AudioPlaybackSettings.FadeSettings fadeOut)
+		internal void StopInterruptedPlayback(AudioPlayback playback, AudioPlaybackSettings.FadeSettings fadeOut)
 		{
 			if (fadeOut.IsUsed) {
 				// Handles the fade, event and release. Does nothing if already fading out.
@@ -1233,6 +1197,15 @@ namespace DevLocker.Audio
 			}
 
 			ReleaseAudioPlayback(playback);
+		}
+
+		internal static void RaisePlaybackLimitMuteChanged(AudioPlayback playback)
+		{
+			if (playback.IsMutedByLimit) {
+				PlaybackMutedByLimit?.Invoke(playback);
+			} else {
+				PlaybackUnmutedByLimit?.Invoke(playback);
+			}
 		}
 
 		#endregion
@@ -1259,8 +1232,8 @@ namespace DevLocker.Audio
 				settings.Interrupter.Interrupt(playback);
 			}
 
-			// After the interrupter, as it may have freed a slot.
-			if (!TryEnterLimitGroup(playback)) {
+			// After the interrupter, as it may have freed a slot or set a limit.
+			if (!AudioLimiter.TryEnter(playback)) {
 				playback.WasCancelled = true;
 				FinishConductorPlayback(playback);
 				yield break;
@@ -1497,6 +1470,7 @@ namespace DevLocker.Audio
 		{
 			if (playback.AudioSource == null) {
 				m_ActivePlaybacks.Remove(playback);
+				AudioLimiter.Leave(playback);
 				return;
 			}
 
@@ -1508,6 +1482,7 @@ namespace DevLocker.Audio
 			playback.StopPauseFadeCoroutine();
 			playback.StopStopFadeCoroutine();
 			playback.StopFadeInCoroutine();
+			playback.StopLimitFadeCoroutine();
 
 			switch (playback.SourcesPoolMode) {
 				case AudioSourcesPoolMode.PlayerObjectPool:
@@ -1524,6 +1499,8 @@ namespace DevLocker.Audio
 			// Prevent users from using this playback.
 			playback.Player = null;
 			playback.AudioSource = null;
+
+			AudioLimiter.Leave(playback);
 		}
 
 		/// <summary>

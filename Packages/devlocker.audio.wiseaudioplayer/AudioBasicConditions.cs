@@ -41,7 +41,7 @@ namespace DevLocker.Audio.Playback
 		[Tooltip("How many instances of this asset can play at the same time. If that many are already playing, the new one is not allowed.\n\n" +
 			"Repeating sounds are not refused, they wait for a free slot instead.\n\n" +
 			"Other ways to limit instances:\n" +
-			" > \"Limit Instances\" interrupter - counts only the same asset, stops the oldest one.\n" +
+			" > \"Limit Instances\" interrupter - counts only the same asset, drops the oldest one.\n" +
 			" > Audio Limit Group - an asset linked in the settings, shares one limit between different assets.")]
 		public int MaxInstances = 1;
 
@@ -58,8 +58,8 @@ namespace DevLocker.Audio.Playback
 				return true;
 			}
 
-			// Skip the waiting ones, or repeating sounds waiting for a free slot would block each other forever.
-			return AudioPlayer.CountOtherInstances(playback, null, Scope, includeWaiting: false, out _) < MaxInstances;
+			// Waiting ones are not counted, or repeating sounds waiting for a free slot would block each other forever.
+			return AudioPlayer.CountOtherInstances(playback, Scope) < MaxInstances;
 		}
 	}
 

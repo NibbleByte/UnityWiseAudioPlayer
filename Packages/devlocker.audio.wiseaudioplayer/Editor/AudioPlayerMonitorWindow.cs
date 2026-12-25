@@ -22,6 +22,8 @@ namespace DevLocker.Audio.Editor
 			Stop = 1 << 1,
 			Pause = 1 << 2,
 			UnPause = 1 << 3,
+			Mute = 1 << 4,		// By limits.
+			UnMute = 1 << 5,
 		}
 
 		[Serializable]
@@ -76,6 +78,8 @@ namespace DevLocker.Audio.Editor
 			AudioPlayer.PlaybackStopped += OnPlayStopped;
 			AudioPlayer.PlaybackPaused += OnPlayPaused;
 			AudioPlayer.PlaybackUnpaused += OnPlayUnpaused;
+			AudioPlayer.PlaybackMutedByLimit += OnPlayMutedByLimit;
+			AudioPlayer.PlaybackUnmutedByLimit += OnPlayUnmutedByLimit;
 
 			EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
 			EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
@@ -87,6 +91,8 @@ namespace DevLocker.Audio.Editor
 			AudioPlayer.PlaybackStopped -= OnPlayStopped;
 			AudioPlayer.PlaybackPaused -= OnPlayPaused;
 			AudioPlayer.PlaybackUnpaused -= OnPlayUnpaused;
+			AudioPlayer.PlaybackMutedByLimit -= OnPlayMutedByLimit;
+			AudioPlayer.PlaybackUnmutedByLimit -= OnPlayUnmutedByLimit;
 		}
 
 		private void OnPlayModeStateChanged(PlayModeStateChange stateChange)
@@ -103,6 +109,10 @@ namespace DevLocker.Audio.Editor
 		private void OnPlayPaused(AudioPlayback playback) => AddAction(ActionType.Pause, playback);
 
 		private void OnPlayUnpaused(AudioPlayback playback) => AddAction(ActionType.UnPause, playback);
+
+		private void OnPlayMutedByLimit(AudioPlayback playback) => AddAction(ActionType.Mute, playback);
+
+		private void OnPlayUnmutedByLimit(AudioPlayback playback) => AddAction(ActionType.UnMute, playback);
 
 		private void AddAction(ActionType actionType, AudioPlayback playback)
 		{
@@ -123,7 +133,7 @@ namespace DevLocker.Audio.Editor
 				MixerGroup = playback.OutputMixer,
 				Template = playback.Template,
 
-				Mute = playback.Player.Mute,
+				Mute = playback.Player.Mute || playback.IsMutedByLimit,
 				PlayOnEnable = playback.Player.PlayOnEnable,
 
 				RepeatMode = playback.Repeat.Mode,

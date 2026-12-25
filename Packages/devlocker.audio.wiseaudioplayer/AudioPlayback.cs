@@ -332,10 +332,7 @@ namespace DevLocker.Audio
 		public AudioPlaybackSettings.RepeatSettings Repeat { get; internal set; }
 		public AudioMixerGroup OutputMixer => AudioSource ? AudioSource.outputAudioMixerGroup : null;
 		public AudioSource Template { get; internal set; }
-
-		public AudioTag[] Tags { get; internal set; } = Array.Empty<AudioTag>();
-		public AudioLimitGroup LimitGroup { get; internal set; }
-
+		
 		/// <summary>
 		/// See <see cref="AudioPlaybackSettings.Priority"/>. Always 0 for a plain AudioResource.
 		/// </summary>
@@ -355,19 +352,39 @@ namespace DevLocker.Audio
 		}
 		private float m_Volume = 1f;
 
+		public AudioTag[] Tags { get; internal set; } = Array.Empty<AudioTag>();
+		public AudioLimitGroup LimitGroup { get; internal set; }
+
+		/// <summary>
+		/// Repeating sound that is over its limit. It keeps running silently and fades back in when there is room for it.
+		/// See <see cref="AudioLimitGroup"/> and <see cref="Playback.LimitInstancesInterrupter"/>.
+		/// </summary>
+		public bool IsMutedByLimit { get; private set; }
+
+		// Limit for the instances of the same asset. Set by the interrupter itself, null if not used.
+		internal Playback.LimitInstancesInterrupter AssetLimit;
+
+		// Managed by the AudioLimiter. Null if not in such a limit at the moment.
+		internal AudioLimiter.LimitList AssetLimitList;
+		internal AudioLimiter.LimitList GroupLimitList;
+		internal long LimitStartOrder;		// Which one started first, even if in the same frame.
+
 		// Gains multiplied with the volume. Separate, so the fades don't fight each other or the conductor.
 		internal enum FadeGain
 		{
 			FadeIn,			// Fade in at the start of the playback.
 			Interruption,	// Fade out on stop or pause, back in on unpause.
+			Limit,			// Silent while muted by a limit.
 		}
 		private float m_FadeInGain = 1f;
 		private float m_InterruptionGain = 1f;
+		private float m_LimitGain = 1f;
 
 		internal Coroutine ConductorCoroutine;
 		internal Coroutine StopFadeCoroutine;
 		internal Coroutine PauseFadeCoroutine;
 		internal Coroutine FadeInCoroutine;
+		internal Coroutine LimitFadeCoroutine;
 
 		internal float NextPlayTime;						// For LoopWithInterval mode.
 		internal bool LastIsPlayingForLoopWithInterval;		// For LoopWithInterval mode.
@@ -741,6 +758,36 @@ namespace DevLocker.Audio
 			}
 		}
 
+		internal void StopLimitFadeCoroutine()
+		{
+			if (LimitFadeCoroutine != null) {
+				Player.StopCoroutine(LimitFadeCoroutine);
+				LimitFadeCoroutine = null;
+			}
+		}
+
+		/// <summary>
+		/// Mutes or unmutes the playback when it goes over or back under a limit. The fade waits while the player is paused.
+		/// </summary>
+		internal void SetMutedByLimit(bool mute, AudioPlaybackSettings.FadeSettings fade)
+		{
+			IsMutedByLimit = mute;
+
+			StopLimitFadeCoroutine();
+
+			// Nothing to fade if not sounding yet.
+			if (mute && (!fade.IsUsed || IsWaitingToPlay)) {
+				SetGain(FadeGain.Limit, 0f);
+				return;
+			}
+
+			// Unmuting with no fade still waits a frame. When several sounds are stopped together,
+			// the first one may unmute the next, which must stay silent as it is about to be stopped too.
+			float duration = Mathf.Max(fade.Duration, 0.0001f);
+
+			LimitFadeCoroutine = Player.StartCoroutine(FadeGainCrt(FadeGain.Limit, mute ? 0f : 1f, duration, fade.Curve, waitWhilePaused: true, () => LimitFadeCoroutine = null));
+		}
+
 		/// <summary>
 		/// Starts the playback silent and fades it in. The fade waits while the player is paused.
 		/// </summary>
@@ -782,6 +829,7 @@ namespace DevLocker.Audio
 		private float GetGain(FadeGain gain) => gain switch {
 			FadeGain.FadeIn => m_FadeInGain,
 			FadeGain.Interruption => m_InterruptionGain,
+			FadeGain.Limit => m_LimitGain,
 			_ => throw new ArgumentOutOfRangeException(nameof(gain), gain, null),
 		};
 
@@ -790,6 +838,7 @@ namespace DevLocker.Audio
 			switch (gain) {
 				case FadeGain.FadeIn: m_FadeInGain = value; break;
 				case FadeGain.Interruption: m_InterruptionGain = value; break;
+				case FadeGain.Limit: m_LimitGain = value; break;
 				default: throw new ArgumentOutOfRangeException(nameof(gain), gain, null);
 			}
 
@@ -799,7 +848,7 @@ namespace DevLocker.Audio
 		private void ApplyVolume()
 		{
 			if (AudioSource) {
-				AudioSource.volume = m_Volume * m_FadeInGain * m_InterruptionGain;
+				AudioSource.volume = m_Volume * m_FadeInGain * m_InterruptionGain * m_LimitGain;
 			}
 		}
 

@@ -58,7 +58,7 @@ When an asset is played, its "Interrupter" can stop other sounds that are alread
 - `StopSameAssetInterrupter` - stops other sounds started by the same asset, so it doesn't overlap with itself.
 - `StopByTagsInterrupter` - stops sounds whose asset has any of the listed tags.
 - `StopByMixerInterrupter` - stops sounds routed to any of the given output mixer groups or their child groups.
-- `LimitInstancesInterrupter` - limits how many instances can play at the same time by stopping the oldest ones, counting only sounds started by the same asset.
+- `LimitInstancesInterrupter` - limits how many instances can play at the same time by dropping the oldest ones, counting only sounds started by the same asset.
 - `MultipleInterrupters` - runs several interrupters in order.
 
 Their "Scope" setting decides where to look for sounds to stop: "Per Player Object" (only on the player starting the sound) or "Global" (on all active players).
@@ -69,11 +69,13 @@ If you need custom behaviour, extend `AudioInterrupter` and make your own interr
 Tags are `AudioTag` assets (create them from "Create / Audio / Audio Tag") that you assign to an `AudioPlayerAsset` to group its sounds, e.g. "Music", "UI" or "Outdoor".
 
 ### Limiting instances
-To limit how many instances of a single asset can play at the same time, use the `LimitInstancesInterrupter` (stops the oldest one) or add `LimitInstancesCondition` to the conductor's conditions (refuses the new one).
+To limit how many instances of a single asset can play at the same time, use the `LimitInstancesInterrupter` (drops the oldest one) or add `LimitInstancesCondition` to the conductor's conditions (refuses the new one).
 
 To share one limit between many assets, create an `AudioLimitGroup` asset (from "Create / Audio / Audio Limit Group") and link it in the "Limit Group" setting of each one. For example, at most 6 explosion sounds at the same time, no matter which ones. The group decides how many sounds can play, and its "Scope" whether to count them per player object or globally, on all active players together. It is checked right after the asset's interrupter.
 
 When the group is full, the sound with the lowest "Priority" is dropped, even if that is the new one. If several sounds share the lowest priority, "When Equal Priority" decides whether to drop the oldest or the newest of them (which may again be the new one).
+
+Dropped sounds are stopped, or don't play at all if they are new. Repeating sounds are muted instead: they keep running silently and fade back in when there is room for them again. For example, with a limit of 3 burning fires, putting one out brings back a muted one. This works the same for `AudioLimitGroup` and `LimitInstancesInterrupter`, and their "Fade Out" setting is used for stopping, muting and unmuting. With `LimitInstancesCondition`, repeating sounds wait for a free slot and start from the beginning instead. Conductors that loop on their own, without using the "Repeat" setting, are stopped like any other sound.
 
 "Priority" goes from -128 to 128, where 0 is normal and higher is more important. It is also applied to the `AudioSource`, so Unity knows which sounds to mute first when it runs out of real voices. Note that the `AudioSource` priority scale is reversed (0 is the most important), but the conversion is done for you.
 

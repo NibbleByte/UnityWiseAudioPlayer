@@ -6,6 +6,7 @@ namespace DevLocker.Audio
 	/// <summary>
 	/// Limits how many sounds of the group can play at the same time.
 	/// When the limit is reached, the sound with the lowest <see cref="AudioPlaybackSettings.Priority"/> is dropped, which may be the new one.
+	/// Dropped sounds are stopped. Repeating ones are muted instead and fade back in when there is room for them again.
 	/// Assets join the group by linking it in their <see cref="AudioPlaybackSettings.LimitGroup"/>, so they all share the same limit.
 	///
 	/// To limit only the instances of a single asset, use <see cref="Playback.LimitInstancesInterrupter"/> or <see cref="Playback.LimitInstancesCondition"/>.
@@ -22,7 +23,7 @@ namespace DevLocker.Audio
 		[Min(1)]
 		[Tooltip("How many sounds of this group can play at the same time, no matter which assets they come from.\n\n" +
 			"Other ways to limit instances:\n" +
-			" > \"Limit Instances\" interrupter - counts only the same asset, stops the oldest one.\n" +
+			" > \"Limit Instances\" interrupter - counts only the same asset, drops the oldest one.\n" +
 			" > \"Limit Instances\" condition - counts only the same asset, doesn't play the new one.")]
 		public int MaxInstances = 1;
 
@@ -35,10 +36,11 @@ namespace DevLocker.Audio
 			"If several share the lowest priority, this decides which of them to drop:\n\n" +
 			" > Drop Oldest - the one that started first.\n" +
 			" > Drop Newest - the one that started last. If the new sound is one of them, it doesn't play.\n\n" +
-			"A new sound that is dropped never plays, even if it repeats - it doesn't wait for a free slot.")]
+			"Dropped sounds are stopped, or never play if new. Repeating ones are muted instead and fade back in when there is room for them again.")]
 		public EqualPriorityAction WhenEqualPriority = EqualPriorityAction.DropOldest;
 
-		[Tooltip("Seconds to fade out the stopped sounds, and the shape of the fade. 0 stops them instantly.")]
+		[Tooltip("Seconds to fade out the sounds over the limit, and the shape of the fade. 0 is instant.\n\n" +
+			"Repeating sounds use it both when they get muted and when they come back.")]
 		public AudioPlaybackSettings.FadeSettings FadeOut = new AudioPlaybackSettings.FadeSettings(0.03f);	// Short, just to avoid clicks.
 
 		[Tooltip("Free-form notes about this group.")]
