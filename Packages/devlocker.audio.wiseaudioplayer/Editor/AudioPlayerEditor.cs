@@ -100,16 +100,21 @@ namespace DevLocker.Audio.Editor
 				.FindPropertyRelative("m_" + nameof(AudioPlayer.AudioReferenceProperty.AudioAsset))
 				;
 
-			// Will draw any child properties without [HideInInspector] attribute.
-			if (audioAssetProp.objectReferenceValue == null) {
-				DrawPropertiesExcluding(serializedObject, "m_Script");
-			} else {
-				DrawPropertiesExcluding(serializedObject, "m_Script",
-					"m_" + nameof(AudioPlayer.Repeat),
-					"m_" + nameof(AudioPlayer.OutputMixer),
-					"m_" + nameof(AudioPlayer.Template)
-					);
+			var excludedProps = new List<string>() { "m_Script" };
+
+			if (audioAssetProp.objectReferenceValue != null) {
+				excludedProps.Add("m_" + nameof(AudioPlayer.Repeat));
+				excludedProps.Add("m_" + nameof(AudioPlayer.OutputMixer));
+				excludedProps.Add("m_" + nameof(AudioPlayer.Template));
 			}
+
+			var poolModeProp = serializedObject.FindProperty("m_" + nameof(AudioPlayer.SourcesPoolMode));
+			if (poolModeProp.hasMultipleDifferentValues || poolModeProp.intValue != (int) AudioPlayer.AudioSourcesPoolMode.GlobalPool) {
+				excludedProps.Add("m_" + nameof(AudioPlayer.KeepPlayingWhenDisabledForGlobalPool));
+			}
+
+			// Will draw any child properties without [HideInInspector] attribute.
+			DrawPropertiesExcluding(serializedObject, excludedProps.ToArray());
 
 			if (EditorGUI.EndChangeCheck()) {
 				serializedObject.ApplyModifiedProperties();

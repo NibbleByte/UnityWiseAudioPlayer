@@ -8,6 +8,8 @@ namespace DevLocker.Audio
 	/// It is automatically created on first use of <see cref="AudioPlayer"/> and persists across scene loads.
 	///
 	/// Audio sources that are returned but still playing and NOT looping will be kept "alive" until they finish playing, then returned to the pool.
+	///
+	/// Also updates the disabled players that are still playing. See <see cref="AudioPlayer.KeepPlayingWhenDisabledForGlobalPool"/>.
 	/// </summary>
 #if UNITY_6000_7_OR_NEWER
 	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
@@ -36,6 +38,9 @@ namespace DevLocker.Audio
 
 		private List<AudioSource> m_AudioSourcesPool = new List<AudioSource>();
 		private List<AudioSource> m_PendingReturnSources = new List<AudioSource>();
+
+		// Disabled players that are still playing.
+		private List<AudioPlayer> m_UpdatedPlayers = new List<AudioPlayer>();
 
 		private static bool s_IsQuitting = false;
 
@@ -104,6 +109,12 @@ namespace DevLocker.Audio
 			}
 		}
 
+		/// <summary>
+		/// Update the player every frame until forgotten. It doesn't get updated by Unity while disabled.
+		/// </summary>
+		internal void UpdatePlayer(AudioPlayer player) => m_UpdatedPlayers.Add(player);
+		internal void ForgetPlayer(AudioPlayer player) => m_UpdatedPlayers.Remove(player);
+
 		void Update()
 		{
 			for(int i = m_PendingReturnSources.Count - 1; i >= 0; --i) {
@@ -113,6 +124,14 @@ namespace DevLocker.Audio
 					m_PendingReturnSources.RemoveAt(i);
 					ReleaseAudioSource(source);
 				}
+			}
+
+			// Iterate backwards by index - players are forgotten when they finish, event handlers may enable or destroy others.
+			for (int i = m_UpdatedPlayers.Count - 1; i >= 0; i--) {
+				if (i >= m_UpdatedPlayers.Count)
+					continue;
+
+				m_UpdatedPlayers[i].UpdateFromGlobalPool();
 			}
 		}
 	}

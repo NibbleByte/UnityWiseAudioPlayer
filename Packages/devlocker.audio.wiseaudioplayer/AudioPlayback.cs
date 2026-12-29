@@ -325,6 +325,11 @@ namespace DevLocker.Audio
 		public bool IsStopping => StopFadeCoroutine != null;
 
 		/// <summary>
+		/// Won't finish on its own: it uses the repeat setting or its conductor does the looping.
+		/// </summary>
+		internal bool IsLooping => Repeat.IsRepeating || (AudioSource && AudioSource.loop) || Conductor is Playback.LoopSequenceOverlappingConductor;
+
+		/// <summary>
 		/// Nothing is sounding yet: waiting for the delay, the repeat interval or for the conditions of a repeating asset to pass.
 		/// </summary>
 		public bool IsWaitingToPlay => !HasConductorFinished && Conductor == null && AudioSource != null && !AudioSource.isPlaying;
@@ -368,6 +373,20 @@ namespace DevLocker.Audio
 		internal AudioLimiter.LimitList AssetLimitList;
 		internal AudioLimiter.LimitList GroupLimitList;
 		internal long LimitStartOrder;		// Which one started first, even if in the same frame.
+
+		/// <summary>
+		/// Added next to the global pool sources to run the playback coroutines there, as Unity stops those on the player when its object gets inactive.
+		/// </summary>
+		internal class GlobalAudioCoroutinesRunner : MonoBehaviour
+		{
+		}
+
+		internal MonoBehaviour CoroutineRunner;	// Player or AudioCoroutinesRunner, depends on the player settings when the sound started.
+
+		/// <summary>
+		/// Can this sound continue while its player is disabled? See <see cref="AudioPlayer.KeepPlayingWhenDisabledForGlobalPool"/>.
+		/// </summary>
+		internal bool CanPlayWhenDisabled => CoroutineRunner is GlobalAudioCoroutinesRunner;
 
 		// Gains multiplied with the volume. Separate, so the fades don't fight each other or the conductor.
 		internal enum FadeGain
@@ -417,6 +436,8 @@ namespace DevLocker.Audio
 			Player = player;
 			AudioSource = audioSource;
 			StartTimeUnscaled = startTimeUnscaled;
+
+			CoroutineRunner = Player;
 		}
 
 		#region Conductor State Helpers
@@ -726,10 +747,13 @@ namespace DevLocker.Audio
 
 		#region Coroutines
 
+		// All coroutines of the playback must go through here. Stopping has to be done on the same runner.
+		internal Coroutine StartCoroutine(IEnumerator routine) => CoroutineRunner.StartCoroutine(routine);
+
 		internal void StopConductorCoroutine()
 		{
 			if (ConductorCoroutine != null) {
-				Player.StopCoroutine(ConductorCoroutine);
+				CoroutineRunner.StopCoroutine(ConductorCoroutine);
 				ConductorCoroutine = null;
 			}
 		}
@@ -737,7 +761,7 @@ namespace DevLocker.Audio
 		internal void StopPauseFadeCoroutine()
 		{
 			if (PauseFadeCoroutine != null) {
-				Player.StopCoroutine(PauseFadeCoroutine);
+				CoroutineRunner.StopCoroutine(PauseFadeCoroutine);
 				PauseFadeCoroutine = null;
 			}
 		}
@@ -745,7 +769,7 @@ namespace DevLocker.Audio
 		internal void StopStopFadeCoroutine()
 		{
 			if (StopFadeCoroutine != null) {
-				Player.StopCoroutine(StopFadeCoroutine);
+				CoroutineRunner.StopCoroutine(StopFadeCoroutine);
 				StopFadeCoroutine = null;
 			}
 		}
@@ -753,7 +777,7 @@ namespace DevLocker.Audio
 		internal void StopFadeInCoroutine()
 		{
 			if (FadeInCoroutine != null) {
-				Player.StopCoroutine(FadeInCoroutine);
+				CoroutineRunner.StopCoroutine(FadeInCoroutine);
 				FadeInCoroutine = null;
 			}
 		}
@@ -761,7 +785,7 @@ namespace DevLocker.Audio
 		internal void StopLimitFadeCoroutine()
 		{
 			if (LimitFadeCoroutine != null) {
-				Player.StopCoroutine(LimitFadeCoroutine);
+				CoroutineRunner.StopCoroutine(LimitFadeCoroutine);
 				LimitFadeCoroutine = null;
 			}
 		}
@@ -785,7 +809,7 @@ namespace DevLocker.Audio
 			// the first one may unmute the next, which must stay silent as it is about to be stopped too.
 			float duration = Mathf.Max(fade.Duration, 0.0001f);
 
-			LimitFadeCoroutine = Player.StartCoroutine(FadeGainCrt(FadeGain.Limit, mute ? 0f : 1f, duration, fade.Curve, waitWhilePaused: true, () => LimitFadeCoroutine = null));
+			LimitFadeCoroutine = StartCoroutine(FadeGainCrt(FadeGain.Limit, mute ? 0f : 1f, duration, fade.Curve, waitWhilePaused: true, () => LimitFadeCoroutine = null));
 		}
 
 		/// <summary>
@@ -799,7 +823,7 @@ namespace DevLocker.Audio
 				return;
 
 			SetGain(FadeGain.FadeIn, 0f);
-			FadeInCoroutine = Player.StartCoroutine(FadeGainCrt(FadeGain.FadeIn, 1f, fadeIn.Duration, fadeIn.Curve, waitWhilePaused: true, () => FadeInCoroutine = null));
+			FadeInCoroutine = StartCoroutine(FadeGainCrt(FadeGain.FadeIn, 1f, fadeIn.Duration, fadeIn.Curve, waitWhilePaused: true, () => FadeInCoroutine = null));
 		}
 
 		/// <summary>

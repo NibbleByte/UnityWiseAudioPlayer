@@ -82,9 +82,17 @@ namespace DevLocker.Audio
 		/// <summary>
 		/// One player can manage many audio sources as it would create new a one every time a new sound is played while the old source is still playing.
 		///
-		/// Where should AudioSource components be created? If selected location is this object or a child one the sound would stop immediately on destroying the player.
+		/// Where should AudioSource components be created? If selected location is this object or a child one the sound would stop immediately on disabling or destroying the player.
+		/// See <see cref="KeepPlayingWhenDisabledForGlobalPool"/> for the global pool.
 		/// </summary>
 		public AudioSourcesPoolMode SourcesPoolMode { get => m_SourcesPoolMode; set => m_SourcesPoolMode = value; }
+
+		/// <summary>
+		/// Used only with <see cref="AudioSourcesPoolMode.GlobalPool"/>. If set, a disabled (or inactive) player keeps playing its sounds, including the looping ones, and can start new ones.
+		/// If not set, disabling the player stops the looping sounds and leaves the rest to finish on their own. Either way, this is what happens when the player gets destroyed.
+		/// Changing it doesn't affect sounds already playing, except that clearing it releases them all the next time the player gets disabled.
+		/// </summary>
+		public bool KeepPlayingWhenDisabledForGlobalPool { get => m_KeepPlayingWhenDisabledForGlobalPool; set => m_KeepPlayingWhenDisabledForGlobalPool = value; }
 
 		/// <summary>
 		/// Gets or sets the used audio reference.
@@ -224,7 +232,7 @@ namespace DevLocker.Audio
 
 		public IReadOnlyList<AudioPlayback> ActivePlaybacks => m_ActivePlaybacks.AsReadOnly();
 
-		public static IReadOnlyList<AudioPlayer> ActivePlayers => m_ActivePlayers.AsReadOnly();
+		public static IReadOnlyList<AudioPlayer> ActivePlayers => s_ActivePlayers.AsReadOnly();
 
 		[SerializeField]
 		[Tooltip("Each sound that overlaps an already playing one gets its own AudioSource. Sources are reused once they finish.\n\n" +
@@ -232,9 +240,15 @@ namespace DevLocker.Audio
 			"- " + nameof(AudioSourcesPoolMode.PlayerObjectPool) + ": on this object\n" +
 			"- " + nameof(AudioSourcesPoolMode.PlayerChildPool) + ": on a child shared object\n" +
 			"- " + nameof(AudioSourcesPoolMode.GlobalPool) + ": on a global pool object per source\n\n" +
-			"Sounds on this object or a child stop as soon as it's destroyed. Use the global pool to let them finish (looping sounds are still stopped).\n" +
+			"Sounds on this object or a child stop as soon as it's disabled or destroyed. Use the global pool to let them finish (looping sounds are still stopped on destroy).\n" +
 			"If your template prefab has audio filters attached you must use " + nameof(AudioSourcesPoolMode.GlobalPool) + " as it offers one object per source.")]
 		private AudioSourcesPoolMode m_SourcesPoolMode;
+
+		[SerializeField]
+		[Tooltip("Keep playing all sounds, including looping ones, while this player is disabled or inactive. It can also start new sounds then.\n\n" +
+			"If not set, disabling the player stops the looping sounds, lets the rest finish and no new sounds can be played.\n\n" +
+			"Destroying the player always stops the looping sounds.")]
+		private bool m_KeepPlayingWhenDisabledForGlobalPool = true;
 
 		[SerializeField]
 		[Tooltip("Audio reference to play - standard Unity audio asset or customizable Audio Player Asset.")]
@@ -269,7 +283,10 @@ namespace DevLocker.Audio
 		[Tooltip("Volume for newly started sounds. Doesn't affect sounds already playing.")]
 		private float m_Volume = 1f;
 
-		private static readonly List<AudioPlayer> m_ActivePlayers = new List<AudioPlayer>();
+		private static readonly List<AudioPlayer> s_ActivePlayers = new List<AudioPlayer>();
+
+		// Disabled, but still playing. The global pool updates it instead of Unity.
+		private bool m_IsUpdatedByGlobalPool;
 
 		private List<AudioPlayback> m_ActivePlaybacks = new List<AudioPlayback>();
 		private Queue<AudioSource> m_AudioSourcesPool = new Queue<AudioSource>();
@@ -285,30 +302,56 @@ namespace DevLocker.Audio
 		{
 			s_Quick2DPlayer = null;
 
-			m_ActivePlayers.Clear();
+			s_ActivePlayers.Clear();
 			//s_IsCustomFilterType.Clear(); // No need.
 		}
 
 		protected virtual void OnEnable()
 		{
-			m_ActivePlayers.Add(this);
+			if (m_IsUpdatedByGlobalPool) {
+				// Kept playing while disabled, so it is still in the active players.
+				StopUpdateByGlobalPool();
+			} else {
+				s_ActivePlayers.Add(this);
+			}
 
-			if (PlayOnEnable && AudioReference.HasValidReference) {
+			// The loop may have kept playing while disabled - don't start a second one on top of it.
+			if (PlayOnEnable && AudioReference.HasValidReference && !IsAudioReferenceLooping()) {
 				Play();
 			}
 		}
 
 		protected virtual void OnDisable()
 		{
-			// Also called on destroy, which works fine for us.
+			// Also called on destroy - the sounds kept here will be released by OnDestroy() right after.
+			if (CanPlayWhenDisabled && m_ActivePlaybacks.Count > 0 && AudioSourcesGlobalPool.Instance != null) {
 
-			m_ActivePlayers.Remove(this);
+				// Started with other pool settings, so they can't continue without the player.
+				foreach (var playback in m_ActivePlaybacks.Where(p => !p.CanPlayWhenDisabled).ToList()) {
+					ReleaseAudioPlayback(playback, stopSource: playback.AudioSource && playback.AudioSource.loop);
+				}
 
-			while(m_ActivePlaybacks.Count > 0) {
-				// If we are disabled because we are being destroyed, keep playing the source
-				// in case it is in the global pool, allowing it to finish.
-				// If source is child of this object it will stop automatically anyway.
-				// If source is looping - always stop, or it may play forever if only player is disabled.
+				if (m_ActivePlaybacks.Count > 0) {
+					StartUpdateByGlobalPool();
+					return;
+				}
+			}
+
+			StopUpdateByGlobalPool();
+			s_ActivePlayers.Remove(this);
+
+			ReleaseAllPlaybacks();
+		}
+
+		/// <summary>
+		/// Let go of all sounds because the player is disabled or destroyed.
+		/// </summary>
+		private void ReleaseAllPlaybacks()
+		{
+			while (m_ActivePlaybacks.Count > 0) {
+				// Keep playing the source in case it is in the global pool, allowing it to finish.
+				// If source is on this object or a child it will stop automatically anyway.
+				// If source is looping - always stop, or it will play forever.
 				var playback = m_ActivePlaybacks.Last();
 				ReleaseAudioPlayback(playback, stopSource: playback.AudioSource && playback.AudioSource.loop);
 			}
@@ -318,6 +361,12 @@ namespace DevLocker.Audio
 
 		protected virtual void OnDestroy()
 		{
+			// Sounds may have been kept by OnDisable().
+			StopUpdateByGlobalPool();
+			s_ActivePlayers.Remove(this);
+
+			ReleaseAllPlaybacks();
+
 			// In case player is destroyed (but not the object) clean up the local sources pool.
 			foreach(var source in m_AudioSourcesPool) {
 				if (source && source.gameObject == gameObject) {
@@ -356,6 +405,26 @@ namespace DevLocker.Audio
 
 		public bool IsPlaying => m_ActivePlaybacks.Count > 0;
 		public bool IsPaused { get; private set; }
+		
+		/// <summary>
+		/// Is the current <see cref="AudioReference"/> already playing in a loop?
+		/// </summary>
+		private bool IsAudioReferenceLooping()
+		{
+			foreach (var playback in m_ActivePlaybacks) {
+				if (!playback.IsPlaying || playback.IsStopping || !playback.IsLooping)
+					continue;
+
+				bool isSameAudio = m_AudioReference.AudioAsset != null
+					? playback.ConductorAsset == m_AudioReference.AudioAsset
+					: !playback.IsUsingConductors && playback.AudioSource.resource == m_AudioReference.AudioResource;
+
+				if (isSameAudio)
+					return true;
+			}
+
+			return false;
+		}
 
 		/// <summary>
 		/// Easy way to wait for player to finish playing in your coroutines.
@@ -438,16 +507,21 @@ namespace DevLocker.Audio
 			return PlayConductorImpl(settings, conductors, conductorAsset);
 		}
 
+		private bool CanPlayWhenDisabled => m_SourcesPoolMode == AudioSourcesPoolMode.GlobalPool && m_KeepPlayingWhenDisabledForGlobalPool;
+
+		// Not isActiveAndEnabled, as it is still false if played by another Awake() before our OnEnable().
+		private bool IsEnabledInHierarchy => enabled && gameObject.activeInHierarchy;
+
 		/// <summary>
-		/// A disabled player doesn't update, so it would never release the sound.
+		/// A disabled player doesn't update, so it would never release the sound, unless the global pool takes over.
 		/// </summary>
 		private bool CanPlay()
 		{
-			// Not isActiveAndEnabled, as it is still false if played by another Awake() before our OnEnable().
-			if (enabled && gameObject.activeInHierarchy)
+			if (IsEnabledInHierarchy || CanPlayWhenDisabled)
 				return true;
 
-			Debug.LogWarning($"[Audio] Can't play on \"{name}\", because the player is disabled or inactive.", this);
+			Debug.LogWarning($"[Audio] Can't play on \"{name}\", because the player is disabled or inactive. " +
+				$"Enable it, or use {nameof(AudioSourcesPoolMode.GlobalPool)} with {nameof(KeepPlayingWhenDisabledForGlobalPool)}.", this);
 			return false;
 		}
 
@@ -471,7 +545,7 @@ namespace DevLocker.Audio
 				var settings = asset.Settings;
 				settings.Delay += delay;
 
-				var conductorCoroutine = StartCoroutine(StartConductorsPlayback(settings, asset.Conductors, asset, playback));
+				var conductorCoroutine = playback.StartCoroutine(StartConductorsPlayback(settings, asset.Conductors, asset, playback));
 
 				// We can get the coroutine after running it initially, but it may already have finished.
 				if (!playback.HasConductorFinished) {
@@ -505,7 +579,7 @@ namespace DevLocker.Audio
 			if (playback == null)
 				return null;
 
-			var conductorCoroutine = StartCoroutine(StartConductorsPlayback(settings, conductors, conductorAsset, playback));
+			var conductorCoroutine = playback.StartCoroutine(StartConductorsPlayback(settings, conductors, conductorAsset, playback));
 
 			// We can get the coroutine after running it initially, but it may already have finished.
 			if (!playback.HasConductorFinished) {
@@ -560,7 +634,7 @@ namespace DevLocker.Audio
 						// If still playing, try fading it out.
 						if (playback.IsPlaying) {
 							var callbackState = playback;    // Closure capture for the callback.
-							playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
+							playback.StopFadeCoroutine = playback.StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
 								ReleaseAudioPlayback(callbackState);
 							}));
 
@@ -612,7 +686,7 @@ namespace DevLocker.Audio
 					// If still playing, try fading it out.
 					if (playback.IsPlaying) {
 						var callbackState = playback;    // Closure capture for the callback.
-						playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
+						playback.StopFadeCoroutine = playback.StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, fadeOut.Duration, fadeOut.Curve, waitWhilePaused: false, () => {
 							ReleaseAudioPlayback(callbackState);
 						}));
 
@@ -649,7 +723,7 @@ namespace DevLocker.Audio
 						playback.StopPauseFadeCoroutine();
 
 						var callbackState = playback;    // Closure capture for the callback.
-						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
+						playback.PauseFadeCoroutine = playback.StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
 							callbackState.AudioSource.Pause();
 						}));
 
@@ -686,7 +760,7 @@ namespace DevLocker.Audio
 						playback.StopPauseFadeCoroutine();
 
 						playback.AudioSource.UnPause();
-						playback.PauseFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 1f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false));
+						playback.PauseFadeCoroutine = playback.StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 1f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false));
 
 						PlaybackUnpaused?.Invoke(playback);
 					}
@@ -742,7 +816,7 @@ namespace DevLocker.Audio
 						// If still playing, try fading it out.
 						if (playback.IsPlaying && !playback.IsPaused) {
 							var callbackState = playback;    // Closure capture for the callback.
-							playback.StopFadeCoroutine = StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
+							playback.StopFadeCoroutine = playback.StartCoroutine(playback.FadeGainCrt(AudioPlayback.FadeGain.Interruption, 0f, InterruptionFade.Duration, InterruptionFade.Curve, waitWhilePaused: false, () => {
 								ReleaseAudioPlayback(callbackState);
 
 								// Last one released, destroy the player. Child sources will be destroyed automatically, but global pool sources will be returned.
@@ -785,6 +859,10 @@ namespace DevLocker.Audio
 				while (IsPlaying)
 					yield return null;
 
+				// Already destroyed by someone else.
+				if (this == null)
+					yield break;
+
 				if (destroyGameObject) {
 					GameObject.Destroy(gameObject);
 				} else {
@@ -792,7 +870,13 @@ namespace DevLocker.Audio
 				}
 			}
 
-			StartCoroutine(DestroyWhenFinishedPlaying());
+			// If it can play while disabled, the coroutine has to survive that as well.
+			MonoBehaviour coroutineRunner = CanPlayWhenDisabled ? AudioSourcesGlobalPool.Instance : this;
+
+			// Pool is gone if quitting.
+			if (coroutineRunner) {
+				coroutineRunner.StartCoroutine(DestroyWhenFinishedPlaying());
+			}
 		}
 
 		#region Quick Play Static Helpers
@@ -968,11 +1052,11 @@ namespace DevLocker.Audio
 		public static void StopAllPlayersExcept(AudioPlayback keptPlayback, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
-			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
-				if (i >= m_ActivePlayers.Count)
+			for (int i = s_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= s_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllExcept(keptPlayback, fadeOut);
+				s_ActivePlayers[i].StopAllExcept(keptPlayback, fadeOut);
 			}
 		}
 
@@ -1001,11 +1085,11 @@ namespace DevLocker.Audio
 		public static void StopAllPlayersFromConductorAsset(UnityEngine.Object conductorAsset, AudioPlayback excludePlayback = null, AudioPlaybackSettings.FadeSettings fadeOut = default)
 		{
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
-			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
-				if (i >= m_ActivePlayers.Count)
+			for (int i = s_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= s_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllFromConductorAsset(conductorAsset, excludePlayback, fadeOut);
+				s_ActivePlayers[i].StopAllFromConductorAsset(conductorAsset, excludePlayback, fadeOut);
 			}
 		}
 
@@ -1040,11 +1124,11 @@ namespace DevLocker.Audio
 				return;
 
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
-			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
-				if (i >= m_ActivePlayers.Count)
+			for (int i = s_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= s_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOut);
+				s_ActivePlayers[i].StopAllWithAnyTag(tags, excludePlayback, fadeOut);
 			}
 		}
 		
@@ -1079,11 +1163,11 @@ namespace DevLocker.Audio
 				return;
 
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
-			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
-				if (i >= m_ActivePlayers.Count)
+			for (int i = s_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= s_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllFromAnyConductorAsset(assets, excludePlayback, fadeOut);
+				s_ActivePlayers[i].StopAllFromAnyConductorAsset(assets, excludePlayback, fadeOut);
 			}
 		}
 
@@ -1108,11 +1192,11 @@ namespace DevLocker.Audio
 				return;
 
 			// Iterate backwards by index - event handlers may enable / disable players, modifying the list.
-			for (int i = m_ActivePlayers.Count - 1; i >= 0; i--) {
-				if (i >= m_ActivePlayers.Count)
+			for (int i = s_ActivePlayers.Count - 1; i >= 0; i--) {
+				if (i >= s_ActivePlayers.Count)
 					continue;
 
-				m_ActivePlayers[i].StopAllWithOutputMixerGroupsImpl(groups, excludePlayback, fadeOut);
+				s_ActivePlayers[i].StopAllWithOutputMixerGroupsImpl(groups, excludePlayback, fadeOut);
 			}
 		}
 
@@ -1142,7 +1226,7 @@ namespace DevLocker.Audio
 				return playback.Player.CountOtherInstancesImpl(playback);
 
 			int count = 0;
-			foreach (AudioPlayer player in m_ActivePlayers) {
+			foreach (AudioPlayer player in s_ActivePlayers) {
 				count += player.CountOtherInstancesImpl(playback);
 			}
 
@@ -1353,6 +1437,47 @@ namespace DevLocker.Audio
 			playback.HasConductorFinished = true; // No conductor for normal audio resource.
 		}
 
+		/// <summary>
+		/// Called every frame while the player is disabled, but still playing.
+		/// </summary>
+		internal void UpdateFromGlobalPool()
+		{
+			if (this == null) {
+				// Unity doesn't call OnDestroy() if the object was never active.
+				ReleaseAllPlaybacks();
+			} else {
+				Update();
+			}
+
+			if (m_ActivePlaybacks.Count == 0 && m_IsUpdatedByGlobalPool) {
+				StopUpdateByGlobalPool();
+				s_ActivePlayers.Remove(this);
+			}
+		}
+
+		private void StartUpdateByGlobalPool()
+		{
+			if (m_IsUpdatedByGlobalPool)
+				return;
+
+			m_IsUpdatedByGlobalPool = true;
+			AudioSourcesGlobalPool.Instance.UpdatePlayer(this);
+
+			// Not in the list if the sound was started while disabled.
+			if (!s_ActivePlayers.Contains(this)) {
+				s_ActivePlayers.Add(this);
+			}
+		}
+
+		private void StopUpdateByGlobalPool()
+		{
+			if (!m_IsUpdatedByGlobalPool)
+				return;
+
+			m_IsUpdatedByGlobalPool = false;
+			AudioSourcesGlobalPool.Instance?.ForgetPlayer(this);	// Pool is gone if quitting.
+		}
+
 		protected virtual void Update()
 		{
 			if (IsPaused)
@@ -1444,6 +1569,12 @@ namespace DevLocker.Audio
 
 					playback = new AudioPlayback(this, AudioSourcesGlobalPool.Instance.AcquireAudioSource(), m_SourcesPoolMode, Time.unscaledTime);
 					playback.AudioSource.transform.position = transform.position;   // Global pool sources are not children of this object, so we need to set their position manually.
+
+					// Coroutines will run on the remote AudioSource, so they don't stop when the player gets disabled.
+					if (CanPlayWhenDisabled) {
+						playback.CoroutineRunner = playback.AudioSource.GetComponent<AudioPlayback.GlobalAudioCoroutinesRunner>() ??
+						                           playback.AudioSource.gameObject.AddComponent<AudioPlayback.GlobalAudioCoroutinesRunner>();
+					}
 					break;
 
 				default: throw new NotSupportedException("Unsupported location type " + m_SourcesPoolMode);
@@ -1462,6 +1593,10 @@ namespace DevLocker.Audio
 #endif
 
 			m_ActivePlaybacks.Add(playback);
+
+			if (!IsEnabledInHierarchy) {
+				StartUpdateByGlobalPool();
+			}
 
 			return playback;
 		}

@@ -26,7 +26,9 @@ Replace all your Unity `AudioSource` components with `AudioPlayer`, which gives 
 
 `AudioPlayer` doesn't include all of the `AudioSource`'s details and curves. Instead, you can specify an `AudioSource` template prefab to copy the details from, giving you an easy way to reuse them.
 
-A player can play multiple sounds at the same time, each on its own `AudioSource`. "Sources Pool Mode" sets where these sources are created: on the player object, on a child object, or in a global pool. Sounds on the player object or its child stop immediately when it is destroyed, while sounds in the global pool are allowed to finish (looping sounds are still stopped).
+A player can play multiple sounds at the same time, each on its own `AudioSource`. "Sources Pool Mode" sets where these sources are created: on the player object, on a child object, or in a global pool. Sounds on the player object or its child stop immediately when it is disabled or destroyed. Sounds in the global pool are allowed to finish when the player is destroyed (looping sounds are still stopped).
+
+With the global pool, "Keep Playing When Disabled For Global Pool" (on by default) decides what happens when the player gets disabled or its object becomes inactive. If set, all sounds keep playing, including the looping ones, and you can even play new sounds on the disabled player. You can still stop, pause and fade them as usual. When the player is enabled again, "Play On Enable" is skipped if the same looping sound is still playing. If not set, looping sounds are stopped, the rest are left to finish, and playing new sounds is refused with a warning, like in the other pool modes.
 
 "Interruption Fade Duration" is used when sounds are stopped, paused or unpaused, to give them a nice fade. 
 

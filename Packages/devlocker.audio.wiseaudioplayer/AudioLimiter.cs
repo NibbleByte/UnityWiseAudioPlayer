@@ -264,7 +264,7 @@ namespace DevLocker.Audio
 				return;
 
 			// Its player is being disabled and will release it in a moment, which unmutes the one after it.
-			if (!next.Player.enabled || !next.Player.gameObject.activeInHierarchy)
+			if (!next.CanPlayWhenDisabled && (!next.Player.enabled || !next.Player.gameObject.activeInHierarchy))
 				return;
 
 			if (list == next.AssetLimitList) {
