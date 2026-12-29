@@ -192,6 +192,62 @@ namespace DevLocker.Audio.Utils
 	}
 
 	/// <summary>
+	/// Random value between min and max. Same min and max means a fixed value.
+	/// Add <see cref="FloatRangeAttribute"/> to the field to draw it with a slider.
+	/// </summary>
+	[Serializable]
+	public struct FloatRange
+	{
+		public float Min;
+		public float Max;
+
+		public FloatRange(float value) : this(value, value) { }
+
+		public FloatRange(float min, float max)
+		{
+			Min = min;
+			Max = max;
+		}
+
+		// Random.Range() may be slightly off for the same min and max, so keep fixed values exact.
+		public float Roll() => Min == Max ? Min : UnityEngine.Random.Range(Min, Max);
+
+		/// <summary>
+		/// Use for frequencies and other values where the ratio is what you hear: 100 to 200 is as likely as 1000 to 2000.
+		/// Values must be positive.
+		/// </summary>
+		public float RollLogarithmic()
+		{
+			if (Min <= 0f || Max <= 0f || Min == Max)
+				return Roll();
+
+			return Min * Mathf.Pow(Max / Min, UnityEngine.Random.value);
+		}
+	}
+
+	/// <summary>
+	/// Limits and unit of a <see cref="FloatRange"/> field.
+	/// </summary>
+	public class FloatRangeAttribute : PropertyAttribute
+	{
+		public readonly float Min;
+		public readonly float Max;
+		public readonly string Unit;
+
+		/// <summary>
+		/// Should the slider be logarithmic? Useful for frequencies. Limits must be positive.
+		/// </summary>
+		public bool Logarithmic;
+
+		public FloatRangeAttribute(float min, float max, string unit = "")
+		{
+			Min = min;
+			Max = max;
+			Unit = unit;
+		}
+	}
+
+	/// <summary>
 	/// Use in conductors to show audio with volume.
 	/// </summary>
 	[Serializable]

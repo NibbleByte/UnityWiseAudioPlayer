@@ -327,6 +327,23 @@ namespace DevLocker.Audio.Editor
 		}
 	}
 
+	[CustomPropertyDrawer(typeof(AudioFilterSettings))]
+	public class AudioFilterSettingsDrawer : WiseSerializeReferenceBasePropertyDrawerCOPY
+	{
+		protected override string FormatDisplayedTypeName(string typeName)
+		{
+			typeName = base.FormatDisplayedTypeName(typeName)
+				.Replace("Settings", "")
+				.Replace("Filter", "")
+				.Replace("_", " ")
+				.Trim()
+				;
+
+			// The Unity filters start with "Audio".
+			return typeName.StartsWith("Audio ") ? typeName.Substring("Audio ".Length) : typeName;
+		}
+	}
+
 	[CustomPropertyDrawer(typeof(AudioInterrupter))]
 	public class AudioInterrupterDrawer : WiseSerializeReferenceBasePropertyDrawerCOPY
 	{

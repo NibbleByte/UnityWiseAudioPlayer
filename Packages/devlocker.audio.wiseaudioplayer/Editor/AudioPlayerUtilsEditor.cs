@@ -362,6 +362,96 @@ namespace DevLocker.Audio.Utils.Editor
 	}
 
 	/// <summary>
+	/// Draws the range on a single line: label, min field, min-max slider, max field and unit.
+	/// </summary>
+	[CustomPropertyDrawer(typeof(FloatRangeAttribute))]
+	internal class FloatRangePropertyDrawer : PropertyDrawer
+	{
+		private const float FieldWidth = 54f;
+		private const float UnitWidth = 24f;
+		private const float Padding = 4f;
+
+		public override float GetPropertyHeight(SerializedProperty property, GUIContent label) => EditorGUIUtility.singleLineHeight;
+
+		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+		{
+			var limits = (FloatRangeAttribute)attribute;
+			var minProperty = property.FindPropertyRelative(nameof(FloatRange.Min));
+			var maxProperty = property.FindPropertyRelative(nameof(FloatRange.Max));
+
+			label = EditorGUI.BeginProperty(position, label, property);
+			position = EditorGUI.PrefixLabel(position, label);
+
+			int prevIndent = EditorGUI.indentLevel;
+			EditorGUI.indentLevel = 0;
+
+			float fieldWidth = Mathf.Min(FieldWidth, (position.width - UnitWidth - Padding * 2f) / 2f);
+
+			var minRect = new Rect(position.x, position.y, fieldWidth, EditorGUIUtility.singleLineHeight);
+			var unitRect = new Rect(position.xMax - UnitWidth, position.y, UnitWidth, EditorGUIUtility.singleLineHeight);
+			var maxRect = new Rect(unitRect.x - Padding - fieldWidth, position.y, fieldWidth, EditorGUIUtility.singleLineHeight);
+			var sliderRect = new Rect(minRect.xMax + Padding, position.y, maxRect.x - minRect.xMax - Padding * 2f, EditorGUIUtility.singleLineHeight);
+
+			// Delayed, so the other field doesn't follow every typed digit.
+			EditorGUI.BeginChangeCheck();
+			EditorGUI.DelayedFloatField(minRect, minProperty, GUIContent.none);
+			if (EditorGUI.EndChangeCheck()) {
+				minProperty.floatValue = Mathf.Clamp(minProperty.floatValue, limits.Min, limits.Max);
+				maxProperty.floatValue = Mathf.Max(minProperty.floatValue, maxProperty.floatValue);
+			}
+
+			EditorGUI.BeginChangeCheck();
+			EditorGUI.DelayedFloatField(maxRect, maxProperty, GUIContent.none);
+			if (EditorGUI.EndChangeCheck()) {
+				maxProperty.floatValue = Mathf.Clamp(maxProperty.floatValue, limits.Min, limits.Max);
+				minProperty.floatValue = Mathf.Min(minProperty.floatValue, maxProperty.floatValue);
+			}
+
+			if (sliderRect.width > 10f) {
+				DrawSlider(sliderRect, limits, minProperty, maxProperty);
+			}
+
+			EditorGUI.LabelField(unitRect, limits.Unit);
+
+			EditorGUI.indentLevel = prevIndent;
+			EditorGUI.EndProperty();
+		}
+
+		private static void DrawSlider(Rect rect, FloatRangeAttribute limits, SerializedProperty minProperty, SerializedProperty maxProperty)
+		{
+			float ToSlider(float value) => limits.Logarithmic ? Mathf.Log10(Mathf.Max(value, limits.Min)) : value;
+			float FromSlider(float value) => Mathf.Clamp(RoundForDisplay(limits.Logarithmic ? Mathf.Pow(10f, value) : value), limits.Min, limits.Max);
+
+			float prevMin = ToSlider(minProperty.floatValue);
+			float prevMax = ToSlider(maxProperty.floatValue);
+			float min = prevMin;
+			float max = prevMax;
+
+			EditorGUI.BeginChangeCheck();
+			EditorGUI.MinMaxSlider(rect, ref min, ref max, ToSlider(limits.Min), ToSlider(limits.Max));
+			if (EditorGUI.EndChangeCheck()) {
+				// Rounding must not touch the handle that wasn't moved.
+				if (min != prevMin) {
+					minProperty.floatValue = FromSlider(min);
+				}
+				if (max != prevMax) {
+					maxProperty.floatValue = FromSlider(max);
+				}
+			}
+		}
+
+		// Three significant digits, so dragging the slider gives readable values.
+		private static float RoundForDisplay(float value)
+		{
+			if (Mathf.Approximately(value, 0f))
+				return 0f;
+
+			double scale = System.Math.Pow(10, System.Math.Floor(System.Math.Log10(System.Math.Abs(value))) - 2);
+			return (float)(System.Math.Round(value / scale) * scale);
+		}
+	}
+
+	/// <summary>
 	/// Draws a randomization range on a single line: label, min field, min-max slider, max field and step field.
 	/// </summary>
 	internal static class AudioRangeDrawerUtils

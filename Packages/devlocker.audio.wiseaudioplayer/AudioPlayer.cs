@@ -291,7 +291,17 @@ namespace DevLocker.Audio
 		private List<AudioPlayback> m_ActivePlaybacks = new List<AudioPlayback>();
 		private Queue<AudioSource> m_AudioSourcesPool = new Queue<AudioSource>();
 		private Dictionary<AudioSource, AudioSource> m_LastTemplatesUsed = new Dictionary<AudioSource, AudioSource>();  // Only for m_AudioSourcesPool sources.
-		private static readonly Dictionary<Type, bool> s_IsCustomFilterType = new Dictionary<Type, bool>();
+		private static readonly Dictionary<Type, bool> s_IsFilterType = new Dictionary<Type, bool>() {
+			{typeof(Transform), false },
+			{typeof(AudioPlayback.GlobalAudioCoroutinesRunner), false },
+			{typeof(AudioSource), false },
+			{typeof(AudioChorusFilter), true },
+			{typeof(AudioDistortionFilter), true },
+			{typeof(AudioEchoFilter), true },
+			{typeof(AudioHighPassFilter), true },
+			{typeof(AudioLowPassFilter), true },
+			{typeof(AudioReverbFilter), true },
+		};
 		private const string ChildPoolContainerName = "__AudioPlayerPool__";
 
 		// Can't have global 3D object and reuse it as moving it will affect all the currently played sounds as well.
@@ -484,8 +494,8 @@ namespace DevLocker.Audio
 			if (conductor == null)
 				throw new ArgumentNullException(nameof(conductor));
 
-			ConditionalConductor[] conductors = new []{
-				new ConditionalConductor(){
+			ConductorEntry[] conductors = new []{
+				new ConductorEntry(){
 					Conductor = conductor,
 					Conditions = Array.Empty<AudioCondition>(),
 				}
@@ -499,7 +509,7 @@ namespace DevLocker.Audio
 		/// Useful if you keep conductors in your own assets. Providing <paramref name="conductorAsset"/> is preferable but optional (used for logs and "same asset" checks).
 		/// Uses only the provided <paramref name="settings"/> - player's template, output mixer and repeat settings are NOT used.
 		/// </summary>
-		public AudioPlayback PlayConductor(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset)
+		public AudioPlayback PlayConductor(AudioPlaybackSettings settings, ConductorEntry[] conductors, UnityEngine.Object conductorAsset)
 		{
 			if (conductors == null)
 				throw new ArgumentNullException(nameof(conductors));
@@ -564,7 +574,7 @@ namespace DevLocker.Audio
 			return playback;
 		}
 
-		protected virtual AudioPlayback PlayConductorImpl(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset)
+		protected virtual AudioPlayback PlayConductorImpl(AudioPlaybackSettings settings, ConductorEntry[] conductors, UnityEngine.Object conductorAsset)
 		{
 			if (!CanPlay())
 				return null;
@@ -1297,7 +1307,7 @@ namespace DevLocker.Audio
 		/// <summary>
 		/// Plays an asset (selecting a conductor by its conditions) or a standalone conductor with the given settings.
 		/// </summary>
-		private IEnumerator StartConductorsPlayback(AudioPlaybackSettings settings, ConditionalConductor[] conductors, UnityEngine.Object conductorAsset, AudioPlayback playback)
+		private IEnumerator StartConductorsPlayback(AudioPlaybackSettings settings, ConductorEntry[] conductors, UnityEngine.Object conductorAsset, AudioPlayback playback)
 		{
 			playback.IsUsingConductors = true;
 			playback.ConductorAsset = conductorAsset;
@@ -1336,7 +1346,8 @@ namespace DevLocker.Audio
 			do {
 				customLoop = false;
 
-				var conductor = conductors.FirstOrDefault(entry => entry.Conditions == null || entry.Conditions.All(c => c?.IsAllowed(ConductorsConditionContext, playback) ?? true)).Conductor;
+				var conductorEntry = conductors.FirstOrDefault(entry => entry.Conditions == null || entry.Conditions.All(c => c?.IsAllowed(ConductorsConditionContext, playback) ?? true));
+				var conductor = conductorEntry.Conductor;
 				if (conductor != null) {
 
 					// If conductor has custom logic other than just playing a looped sound,
@@ -1346,6 +1357,8 @@ namespace DevLocker.Audio
 						customLoop = true;
 						source.loop = false;
 					}
+
+					ApplyFilters(playback, conductorEntry.Filters);
 
 					playback.Conductor = conductor;
 					yield return conductor.Play(playback);
@@ -1425,6 +1438,7 @@ namespace DevLocker.Audio
 
 			playback.Template = m_Template;
 			ApplyTemplate(playback, playback.Template); // Skips copy if template is the same as last time.
+			ApplyFilters(playback, null);	// Source may have the filters of the last conductor.
 
 			playback.AudioSource.resource = resource;
 
@@ -1655,9 +1669,7 @@ namespace DevLocker.Audio
 			if (playback.SourcesPoolMode == AudioSourcesPoolMode.GlobalPool) {
 				var lastTemplateComponent = playback.AudioSource.GetComponent<LastTemplateUsed>();
 				if (lastTemplateComponent) {
-					foreach (var addedComponent in lastTemplateComponent.AddedFilterComponents) {
-						GameObject.DestroyImmediate(addedComponent);
-					}
+					lastTemplateComponent.RemoveFilters();
 					GameObject.DestroyImmediate(lastTemplateComponent);
 				}
 
@@ -1719,37 +1731,23 @@ namespace DevLocker.Audio
 					// Can't have filters on object with multiple audio sources, so only global pool is supporting them, as it uses one-object-per-source.
 					if (playback.SourcesPoolMode == AudioSourcesPoolMode.GlobalPool) {
 
-						foreach(var component in lastTemplateComponent.AddedFilterComponents) {
-							GameObject.DestroyImmediate(component);
-						}
-						lastTemplateComponent.AddedFilterComponents.Clear();
-
+						lastTemplateComponent.RemoveFilters();
 
 						foreach (var component in template.GetComponents<Behaviour>()) {
 
 							if (component is AudioSource)
 								continue;
 
-							if (TryCopyAudioFilter<AudioChorusFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
-							if (TryCopyAudioFilter<AudioDistortionFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
-							if (TryCopyAudioFilter<AudioEchoFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
-							if (TryCopyAudioFilter<AudioHighPassFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
-							if (TryCopyAudioFilter<AudioLowPassFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
-							if (TryCopyAudioFilter<AudioReverbFilter>(destination, component, lastTemplateComponent, AudioCopyUtils.CopyAudioFilter)) continue;
+							if (!IsAudioFilter(component.GetType()))
+								continue;
 
-							var componentType = component.GetType();
-							if (IsCustomAudioFilter(componentType)) {
-								var destinationCustomFilterComponent = (Behaviour) destination.GetComponent(componentType);
-								if (destinationCustomFilterComponent == null) {
-									destinationCustomFilterComponent = (Behaviour) destination.gameObject.AddComponent(componentType);
-								}
-
-								var json = JsonUtility.ToJson(component);
-								JsonUtility.FromJsonOverwrite(json, destinationCustomFilterComponent);
-								destinationCustomFilterComponent.enabled = component.enabled;
-
-								lastTemplateComponent.AddedFilterComponents.Add(destinationCustomFilterComponent);
+							var filterComponent = (Behaviour) destination.GetComponent(component.GetType());
+							if (filterComponent == null) {
+								filterComponent = (Behaviour) destination.gameObject.AddComponent(component.GetType());
 							}
+
+							AudioCopyUtils.CopyAudioFilter(filterComponent, component);
+							lastTemplateComponent.TemplateFilters.Add(filterComponent);
 						}
 					}
 
@@ -1761,66 +1759,171 @@ namespace DevLocker.Audio
 					// Can't have filters on object with multiple audio sources, so only global pool is supporting them, as it uses one-object-per-source.
 					if (playback.SourcesPoolMode == AudioSourcesPoolMode.GlobalPool) {
 
-						foreach (var component in lastTemplateComponent.AddedFilterComponents) {
-							GameObject.DestroyImmediate(component);
-						}
-						lastTemplateComponent.AddedFilterComponents.Clear();
+						lastTemplateComponent.RemoveFilters();
 					}
 				}
 			}
 
 			playback.AudioSource.pitch = template ? template.pitch : 1f;
 			playback.AudioSource.priority = template ? template.priority : 128;
+		}
 
-			#region Helper functions
+		// Sets up the filters of the conductor, after the template's own. Call it every time a conductor starts, as the values may be random.
+		// The components are left on the source, so the next sound with the same filters can reuse them.
+		private void ApplyFilters(AudioPlayback playback, AudioFilterSettings[] filters)
+		{
+			bool hasFilters = filters != null && filters.Length > 0;
 
-			bool TryCopyAudioFilter<FilterType>(AudioSource destination, Behaviour component, LastTemplateUsed lastTemplateComponent, Action<FilterType, FilterType> copyMethod) where FilterType : Behaviour
-			{
-				if (component is FilterType filterComponent) {
-					var destinationFilter = destination.GetComponent<FilterType>();
-					if (destinationFilter == null) {
-						destinationFilter = destination.gameObject.AddComponent<FilterType>();
+			if (playback.SourcesPoolMode != AudioSourcesPoolMode.GlobalPool) {
+				if (hasFilters) {
+					Debug.LogWarning($"Filters of \"{playback.DebugContext}\" are skipped, because player \"{name}\" doesn't use {nameof(AudioSourcesPoolMode.GlobalPool)}.", this);
+				}
+				return;
+			}
+
+			// May be missing if the template was forgotten.
+			if (!playback.AudioSource.TryGetComponent(out LastTemplateUsed lastTemplate)) {
+				if (!hasFilters)
+					return;
+
+				lastTemplate = playback.AudioSource.gameObject.AddComponent<LastTemplateUsed>();
+				lastTemplate.IsCached = false;
+			}
+
+			lastTemplate.RestoreTemplateFilters();
+
+			if (!hasFilters) {
+				foreach (Behaviour component in lastTemplate.ConductorFilters) {
+					component.enabled = false;
+				}
+				return;
+			}
+
+			if (!lastTemplate.CanReuseConductorFilters(filters)) {
+				lastTemplate.RemoveConductorFilters();
+			}
+
+			for (int i = 0; i < filters.Length; i++) {
+				AudioFilterSettings filter = filters[i];
+				if (filter == null || IsDuplicateFilter(filters, i))
+					continue;
+
+				// Unity allows only one filter of a type per object, so use the template's one if there is such.
+				Behaviour component = lastTemplate.FindTemplateFilter(filter.ComponentType);
+				if (component) {
+					lastTemplate.ChangedTemplateFilters.Add(component);
+				} else {
+					component = lastTemplate.ConductorFilters.Find(c => c.GetType() == filter.ComponentType);
+					if (component == null) {
+						component = (Behaviour) playback.AudioSource.gameObject.AddComponent(filter.ComponentType);
+						lastTemplate.ConductorFilters.Add(component);
 					}
+				}
 
-					lastTemplateComponent.AddedFilterComponents.Add(destinationFilter);
-					copyMethod(destinationFilter, filterComponent);
-					destinationFilter.enabled = filterComponent.enabled;
+				component.enabled = true;
+				filter.Apply(component);
+			}
+		}
 
+		private static bool IsDuplicateFilter(AudioFilterSettings[] filters, int index)
+		{
+			for (int i = 0; i < index; i++) {
+				if (filters[i] != null && filters[i].ComponentType == filters[index].ComponentType)
 					return true;
-				}
-
-				return false;
 			}
 
-			bool IsCustomAudioFilter(Type type)
-			{
-				if (!s_IsCustomFilterType.TryGetValue(type, out bool isFilter)) {
-					var flags = System.Reflection.BindingFlags.Instance |
-					            System.Reflection.BindingFlags.Public |
-					            System.Reflection.BindingFlags.NonPublic |
-					            System.Reflection.BindingFlags.DeclaredOnly
-					            ;
+			return false;
+		}
 
-					// Traverse the parents as we use DeclaredOnly because private methods won't be found if declared in the base class.
-					for (var t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType) {
-						if (t.GetMethod("OnAudioFilterRead", flags) != null) {
-							isFilter = true;
-							break;
-						}
+		// Unity filter or a custom component with OnAudioFilterRead().
+		private static bool IsAudioFilter(Type type)
+		{
+			if (!s_IsFilterType.TryGetValue(type, out bool isFilter)) {
+				var flags = System.Reflection.BindingFlags.Instance |
+				            System.Reflection.BindingFlags.Public |
+				            System.Reflection.BindingFlags.NonPublic |
+				            System.Reflection.BindingFlags.DeclaredOnly
+				            ;
+
+				// Traverse the parents as we use DeclaredOnly because private methods won't be found if declared in the base class.
+				for (var t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType) {
+					if (t.GetMethod("OnAudioFilterRead", flags) != null) {
+						isFilter = true;
+						break;
 					}
-					s_IsCustomFilterType[type] = isFilter;
 				}
-				return isFilter;
+				s_IsFilterType[type] = isFilter;
 			}
-
-			#endregion
+			return isFilter;
 		}
 
 		internal class LastTemplateUsed : MonoBehaviour
 		{
 			public AudioSource TemplateUsed;
 			public bool IsCached = true;	// False if the template was applied without caching - source may have been modified.
-			public List<Component> AddedFilterComponents = new List<Component>();
+
+			public List<Behaviour> TemplateFilters = new List<Behaviour>();			// Copied from the template.
+			public List<Behaviour> ChangedTemplateFilters = new List<Behaviour>();	// Template filters with values set by the conductor's filters.
+			public List<Behaviour> ConductorFilters = new List<Behaviour>();		// Added by the conductor's filters.
+
+			public Behaviour FindTemplateFilter(Type type)
+			{
+				foreach (Behaviour component in TemplateFilters) {
+					if (component && component.GetType() == type)
+						return component;
+				}
+
+				return null;
+			}
+
+			public void RestoreTemplateFilters()
+			{
+				foreach (Behaviour component in ChangedTemplateFilters) {
+					if (component && TemplateUsed && TemplateUsed.TryGetComponent(component.GetType(), out Component original)) {
+						AudioCopyUtils.CopyAudioFilter(component, (Behaviour) original);
+					}
+				}
+				ChangedTemplateFilters.Clear();
+			}
+
+			/// <summary>
+			/// Are the components the same and in the same order? The order matters for how it sounds.
+			/// </summary>
+			public bool CanReuseConductorFilters(AudioFilterSettings[] filters)
+			{
+				int count = 0;
+				for (int i = 0; i < filters.Length; i++) {
+					AudioFilterSettings filter = filters[i];
+					if (filter == null || IsDuplicateFilter(filters, i) || FindTemplateFilter(filter.ComponentType))
+						continue;
+
+					if (count >= ConductorFilters.Count || !ConductorFilters[count] || ConductorFilters[count].GetType() != filter.ComponentType)
+						return false;
+
+					count++;
+				}
+
+				return count == ConductorFilters.Count;
+			}
+
+			public void RemoveConductorFilters()
+			{
+				foreach (Behaviour component in ConductorFilters) {
+					DestroyImmediate(component);
+				}
+				ConductorFilters.Clear();
+			}
+
+			public void RemoveFilters()
+			{
+				RemoveConductorFilters();
+
+				foreach (Behaviour component in TemplateFilters) {
+					DestroyImmediate(component);
+				}
+				TemplateFilters.Clear();
+				ChangedTemplateFilters.Clear();
+			}
 		}
 	}
 }

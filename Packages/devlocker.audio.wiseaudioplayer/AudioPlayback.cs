@@ -233,7 +233,7 @@ namespace DevLocker.Audio
 	}
 
 	/// <summary>
-	/// Condition that decides whether its conductor can be played. See <see cref="ConditionalConductor"/>.
+	/// Condition that decides whether its conductor can be played. See <see cref="ConductorEntry"/>.
 	/// </summary>
 	[Serializable]
 	public abstract class AudioCondition
@@ -243,8 +243,49 @@ namespace DevLocker.Audio
 		public virtual void OnValidate(UnityEngine.Object context) { }
 	}
 
+	/// <summary>
+	/// Settings of an audio filter component, added to the sound while its conductor plays. See <see cref="ConductorEntry"/>.
+	/// Inherit <see cref="AudioFilterSettings{T}"/> to make your own.
+	/// </summary>
 	[Serializable]
-	public struct ConditionalConductor
+	public abstract class AudioFilterSettings
+	{
+		/// <summary>
+		/// Append it to the tooltip of the <see cref="FloatRange"/> fields.
+		/// </summary>
+		protected const string RangeTooltip = "Random value between min and max, picked every time the conductor starts. Same min and max means a fixed value.";
+
+		/// <summary>
+		/// The component that does the filtering. It is added to the playing source.
+		/// </summary>
+		public abstract Type ComponentType { get; }
+
+		public abstract void Apply(Behaviour component);
+
+		public virtual void OnValidate(UnityEngine.Object context) { }
+	}
+
+	/// <summary>
+	/// Inherit to have settings for your own filter. Name it after the component, e.g. RadioFilter and RadioFilterSettings. The component can be one of the Unity filters or your own with OnAudioFilterRead().
+	/// </summary>
+	[Serializable]
+	public abstract class AudioFilterSettings<T> : AudioFilterSettings where T : Behaviour
+	{
+		public sealed override Type ComponentType => typeof(T);
+
+		public sealed override void Apply(Behaviour component) => Setup((T)component);
+
+		/// <summary>
+		/// Set all the values of the component every time, because it is reused and may have the values of the previous sound.
+		/// </summary>
+		protected abstract void Setup(T filter);
+	}
+
+	/// <summary>
+	/// Conductor with everything that belongs to it: when it can be played and how it is filtered.
+	/// </summary>
+	[Serializable]
+	public struct ConductorEntry
 	{
 		[Tooltip("Responsible for playing the desired audio.")]
 		[SerializeReference]
@@ -253,6 +294,37 @@ namespace DevLocker.Audio
 		[Tooltip("All conditions must pass for this conductor to be used. The first conductor whose conditions all pass is played.")]
 		[SerializeReference]
 		public AudioCondition[] Conditions;
+
+		[Tooltip("Optional. Filters to add to the sound while this conductor plays, applied in this order. Use one of each type.\n\n" +
+			"The template's filters are kept, but if it has one of the same type, this one is used instead.\n\n" +
+			"The player must use " + nameof(AudioPlayer.AudioSourcesPoolMode.GlobalPool) + " as pool mode!")]
+		[SerializeReference]
+		public AudioFilterSettings[] Filters;
+
+		public void OnValidate(UnityEngine.Object context)
+		{
+			Conductor?.OnValidate(context);
+
+			if (Conditions != null) {
+				foreach (AudioCondition condition in Conditions) {
+					condition?.OnValidate(context);
+				}
+			}
+
+			if (Filters != null) {
+				for (int i = 0; i < Filters.Length; i++) {
+					AudioFilterSettings filter = Filters[i];
+					if (filter == null)
+						continue;
+
+					filter.OnValidate(context);
+
+					if (Array.FindIndex(Filters, f => f != null && f.ComponentType == filter.ComponentType) != i) {
+						Debug.LogWarning($"\"{context.name}\" has more than one filter using {filter.ComponentType.Name} on the same conductor. Only the first one is used.", context);
+					}
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -285,7 +357,7 @@ namespace DevLocker.Audio
 	public class AudioPlayback
 	{
 		/// <summary>
-		/// Implement on your own asset (the one you pass as conductor asset to <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConditionalConductor[], UnityEngine.Object)"/>)
+		/// Implement on your own asset (the one you pass as conductor asset to <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConductorEntry[], UnityEngine.Object)"/>)
 		/// when its sounds may actually play under a different <see cref="ConductorAsset"/>.
 		/// For example, a game asset that sometimes plays a shared <see cref="AudioPlayerAsset"/> instead of its own conductors.
 		///
@@ -303,7 +375,7 @@ namespace DevLocker.Audio
 		
 		/// <summary>
 		/// The asset the conductor is coming from: the <see cref="AudioPlayerAsset"/>, or the asset passed to
-		/// <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConditionalConductor[], UnityEngine.Object)"/>. Null if none was given.
+		/// <see cref="AudioPlayer.PlayConductor(AudioPlaybackSettings, ConductorEntry[], UnityEngine.Object)"/>. Null if none was given.
 		/// Used with interrupters. Custom assets can implement <see cref="IConductorAssetAliases"/>), if needed.
 		/// </summary>
 		public UnityEngine.Object ConductorAsset { get; internal set; }

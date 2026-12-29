@@ -54,6 +54,35 @@ The asset offers you a list of `Conductors`. Each conductor has conditions that 
 
 Some conductors need to persist their state in order to work correctly. Example: `PlayPitchSequenceConductor` needs to store which pitch was last used. These conductors have a "State Scope" setting that decides whether this state is kept per audio player (each player has its own) or per asset (shared by all players). For example, should the pitch go up no matter which barrel you hit, or should each barrel (player) track its own pitch sequence? Each conductor in the asset keeps its own state.
 
+### Filters
+Each conductor in the list can have "Filters" that change how it sounds. The values are ranges, picked at random every time the conductor starts, so repeated sounds don't feel the same. Set the same min and max for a fixed value. All the Unity audio filters are available:
+- `AudioLowPassFilterSettings` - removes the high frequencies, so the sound gets muffled.
+- `AudioHighPassFilterSettings` - removes the low frequencies, so the sound gets thinner.
+- `AudioEchoFilterSettings` - repeats the sound with a delay.
+- `AudioDistortionFilterSettings` - makes the sound rough, like coming from a broken radio.
+- `AudioChorusFilterSettings` - makes the sound like many slightly different copies playing together.
+- `AudioReverbFilterSettings` - makes the sound like it is played in a specific place, e.g. a cave or a hallway.
+
+Filters are applied in the order of the list, one of each type. They work only if the player uses the global pool as "Sources Pool Mode".
+
+You can also have filter components on the template. They are applied first, and the conductor's filters after them. If both have the same type, the conductor's one is used instead. The only exception is a template with a low-pass filter that muffles the sound with distance (using a cutoff curve) - the stronger of the two is used, so distant sounds are still muffled.
+
+To use your own filter component (one with `OnAudioFilterRead()`), extend `AudioFilterSettings<T>` and set the component's values. Name it after the component, with "Settings" at the end. Set all of them every time, because the components are reused:
+
+```csharp
+[Serializable]
+public class RadioFilterSettings : AudioFilterSettings<RadioFilter>
+{
+	[FloatRange(0f, 1f)]
+	public FloatRange Noise = new FloatRange(0.2f);
+
+	protected override void Setup(RadioFilter filter)
+	{
+		filter.Noise = Noise.Roll();
+	}
+}
+```
+
 ### Interrupters and tags
 When an asset is played, its "Interrupter" can stop other sounds that are already playing (or waiting for their delay). It runs immediately, before the asset's delay. For example, a new music track can stop the old one. Leave it empty to not interrupt anything. These interrupters come with the framework:
 - `StopAllInterrupter` - stops all other sounds.

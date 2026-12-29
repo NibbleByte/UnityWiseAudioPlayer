@@ -13,7 +13,7 @@ namespace DevLocker.Audio
 		[Tooltip("Settings used when playing this asset.")]
 		public AudioPlaybackSettings Settings;
 
-		public ConditionalConductor[] Conductors;
+		public ConductorEntry[] Conductors;
 
 		[Tooltip("Free-form notes about this asset.")]
 		public string Comments;
@@ -25,11 +25,7 @@ namespace DevLocker.Audio
 			Settings.OnValidate(this);
 
 			foreach (var conductorEntry in Conductors) {
-				conductorEntry.Conductor?.OnValidate(this);
-
-				foreach(var condition in conductorEntry.Conditions) {
-					condition?.OnValidate(this);
-				}
+				conductorEntry.OnValidate(this);
 			}
 		}
 		

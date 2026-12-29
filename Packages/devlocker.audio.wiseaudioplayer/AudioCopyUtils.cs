@@ -100,6 +100,27 @@ namespace DevLocker.Audio.Utils
 																// Overrides the CustomRolloff curve, but the curve is still stored.
 		}
 
+		/// <summary>
+		/// Copy the values of any Unity or custom filter. Both must be of the same type.
+		/// </summary>
+		public static void CopyAudioFilter(Behaviour destination, Behaviour source)
+		{
+			switch (source) {
+				case AudioChorusFilter filter: CopyAudioFilter((AudioChorusFilter) destination, filter); break;
+				case AudioDistortionFilter filter: CopyAudioFilter((AudioDistortionFilter) destination, filter); break;
+				case AudioEchoFilter filter: CopyAudioFilter((AudioEchoFilter) destination, filter); break;
+				case AudioHighPassFilter filter: CopyAudioFilter((AudioHighPassFilter) destination, filter); break;
+				case AudioLowPassFilter filter: CopyAudioFilter((AudioLowPassFilter) destination, filter); break;
+				case AudioReverbFilter filter: CopyAudioFilter((AudioReverbFilter) destination, filter); break;
+
+				default:
+					JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(source), destination);
+					break;
+			}
+
+			destination.enabled = source.enabled;
+		}
+
 		public static void CopyAudioFilter(AudioChorusFilter destination, AudioChorusFilter source)
 		{
 			destination.dryMix = source.dryMix;
