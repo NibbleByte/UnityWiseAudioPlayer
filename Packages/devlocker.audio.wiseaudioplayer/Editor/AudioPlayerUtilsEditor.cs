@@ -62,6 +62,20 @@ namespace DevLocker.Audio.Utils.Editor
 		private static bool SupportsWeight(SerializedProperty property) => property.type == nameof(ClipWithVolumePitchWeight);
 
 		/// <summary>
+		/// Conductors and lists leave the whole line for the clip. Any other field shows its label, like the rest of the inspector.
+		/// </summary>
+		private bool ShouldDrawLabel(SerializedProperty property, GUIContent label)
+		{
+			if (string.IsNullOrEmpty(label.text))
+				return false;
+
+			bool isArrayElement = property.propertyPath.EndsWith("]");
+			bool isInConductor = fieldInfo != null && typeof(AudioConductor).IsAssignableFrom(fieldInfo.DeclaringType);
+
+			return !isArrayElement && !isInConductor;
+		}
+
+		/// <summary>
 		/// Is any optional feature used - if not, no foldout is drawn as there is nothing to show.
 		/// </summary>
 		private static bool HasAnyFeature(SerializedProperty property, bool supportsPitching)
@@ -113,7 +127,7 @@ namespace DevLocker.Audio.Utils.Editor
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 		{
-			EditorGUI.BeginProperty(position, label, property);
+			label = EditorGUI.BeginProperty(position, label, property);
 
 			bool isClip = property.type.StartsWith("Clip");	// Matches both types with clips (above).
 			bool supportsPitching = SupportsPitching(property);
@@ -121,6 +135,14 @@ namespace DevLocker.Audio.Utils.Editor
 			var resourceProperty = property.FindPropertyRelative(isClip ? ClipName : ResourceName);
 			var volumeProperty = property.FindPropertyRelative(VolumeDBName);
 			var useVolumeRangeProperty = property.FindPropertyRelative(UseVolumeRangeName);
+
+			// Before the indentation is applied below, so the clip lines up with the other fields.
+			bool drawLabel = ShouldDrawLabel(property, label);
+			float labeledFieldX = 0f;
+			if (drawLabel) {
+				var labelRect = new Rect(position.x, position.y, position.width, EditorGUIUtility.singleLineHeight);
+				labeledFieldX = EditorGUI.PrefixLabel(labelRect, label).x;
+			}
 
 			// Apply the indentation to the rect manually and draw everything with no indent, so the foldout
 			// can sit right next to the clip field. Otherwise the indent is applied by every drawn field
@@ -149,6 +171,9 @@ namespace DevLocker.Audio.Utils.Editor
 
 			var resourceRect = mainLineRect;
 			resourceRect.xMax = volumeRect.x - VolumePadding;
+			if (drawLabel) {
+				resourceRect.xMin = labeledFieldX;
+			}
 
 			// Weight is drawn between the clip and the volume.
 			bool supportsWeight = SupportsWeight(property);
