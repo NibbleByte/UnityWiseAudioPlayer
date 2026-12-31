@@ -512,6 +512,13 @@ namespace DevLocker.Audio
 			CoroutineRunner = Player;
 		}
 
+		public void Stop(AudioPlaybackSettings.FadeSettings fadeOut)
+		{
+			if (Player) {
+				Player.Stop(this, fadeOut);
+			}
+		}
+
 		#region Conductor State Helpers
 
 		/// <summary>

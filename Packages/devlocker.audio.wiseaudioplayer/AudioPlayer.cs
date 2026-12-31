@@ -466,6 +466,19 @@ namespace DevLocker.Audio
 			// Void return so Unity UI events can call this method.
 			PlayImpl(new AudioReferenceProperty(clip), 0f);
 		}
+		
+		/// <summary>
+		/// Play given clip with specified settings.
+		/// </summary>
+		/// <param name="volumeDB">Decibels in range [-80, 0]</param>
+		public AudioPlayback PlayClip(AudioClip clip, AudioPlaybackSettings settings, float volumeDB = 0.0f)
+		{
+			var conductor = new Playback.PlayAudioConductor();
+			conductor.AudioClip.Clip = clip;
+			conductor.AudioClip.VolumeDB = volumeDB;
+
+			return PlayConductor(settings, conductor, clip);
+		}
 
 		/// <summary>
 		/// Can be used for animation event to play given <see cref="AudioReferenceProperty"/>.
